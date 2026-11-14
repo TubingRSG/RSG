@@ -191,3 +191,12 @@
 .pt-total small{font-size:12px}
 .pt-mdate > span{width:46px;flex:none}
 .pt-st{min-width:64px;justify-content:flex-end;white-space:nowrap;flex:none;font-weight:600}
+
+/* sous-onglet « Chantiers » */
+.pt-mseg3{grid-template-columns:repeat(3,1fr)!important}
+.pt-chsearch{height:38px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);padding:0 12px;min-width:260px;outline:none}
+.pt-chsearch:focus{border-color:var(--ink)}
+.pt-chlist{max-width:980px;margin:0 auto;padding:22px 28px 26px}
+.pt-chlist .pt-sum th{width:14%}.pt-chlist .pt-sum th:first-child{width:38%}.pt-chlist .pt-sum th:last-child{width:20%}
+.pt-chlist td.per{font-size:12px;color:#6b6b6b}
+.pt-chone{grid-template-columns:minmax(0,820px)}

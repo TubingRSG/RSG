@@ -154,6 +154,52 @@
       </div>`;
     },
 
+    // tous les chantiers, depuis le début
+    allChantiers() {
+      const m = new Map();
+      for (const d of this.all()) for (const b of this.blocks(d)) {
+        const c = b.c || SANS, k = key(c);
+        if (!m.has(k)) m.set(k, { nom: c, h: 0, j: new Set(), p: new Set(), first: d.date, last: d.date });
+        const x = m.get(k); x.h += b.hours.length; x.j.add(d.date); x.p.add(key(this.label(d)));
+        if (d.date < x.first) x.first = d.date; if (d.date > x.last) x.last = d.date;
+      }
+      return [...m.values()].map(x => ({ nom: x.nom, h: x.h, j: x.j.size, p: x.p.size, first: x.first, last: x.last }))
+        .sort((a, b) => b.last.localeCompare(a.last) || a.nom.localeCompare(b.nom, "fr"));
+    },
+    chantiersPc() {
+      const fr = iso => new Date(iso + "T12:00:00").toLocaleDateString("fr-FR");
+      if (this.chantier) return `
+        <div class="pt-bar">
+          <button class="btn" data-person-back>‹ Liste des chantiers</button>
+          <button class="btn primary" data-mail="chantier">Envoyer en PDF par mail</button>
+          <span class="pt-hint">Toutes les heures pointées sur ce chantier, depuis le début.</span>
+        </div>
+        <div class="pt-month pt-chone">${this.chantierSheet(null, this.chantier)}</div>`;
+      const q = norm(this.chQ || ""), list = this.allChantiers().filter(x => !q || norm(x.nom).includes(q));
+      return `
+        <div class="pt-bar">
+          <input id="ptChSearch" class="pt-chsearch" placeholder="Rechercher un chantier" value="${esc(this.chQ || "")}" aria-label="Rechercher un chantier">
+          <span class="pt-hint">Cliquez sur un chantier pour voir les heures et les jours de chaque personne.</span>
+        </div>
+        <div class="pt-sheet pt-chlist">
+          <div class="pt-title"><img src="${LOGO()}" alt="RSG"><div><b>CHANTIERS</b><span>Depuis le début</span></div></div>
+          <table class="pt-sum"><thead><tr><th>Chantier</th><th>Heures totales</th><th>Jours</th><th>Personnes</th><th>Période</th></tr></thead>
+          <tbody>${list.length ? list.map(x => `<tr class="click" data-chantier="${esc(x.nom)}"><td><span class="plink">${esc(x.nom)}</span><i class="go">Détail ›</i></td>
+            <td class="b">${H(x.h)}</td><td>${jours(x.j)}</td><td>${x.p}</td><td class="per">${x.first === x.last ? fr(x.first) : `${fr(x.first)} → ${fr(x.last)}`}</td></tr>`).join("")
+            : `<tr><td colspan="5" class="empty">${q ? "Aucun chantier ne correspond." : "Aucun chantier pointé pour l'instant."}</td></tr>`}</tbody></table>
+        </div>`;
+    },
+    chantiersM() {
+      if (this.chantier) return this.chantierM();
+      const q = norm(this.chQ || ""), list = this.allChantiers().filter(x => !q || norm(x.nom).includes(q));
+      return `
+        <div class="field"><input id="ptChSearchM" placeholder="Rechercher un chantier" value="${esc(this.chQ || "")}" aria-label="Rechercher un chantier"></div>
+        <div class="dv-card pt-mdet"><h3>Tous les chantiers</h3>${list.length
+          ? list.map(x => `<button class="row click" data-chantier="${esc(x.nom)}"><span>${esc(x.nom)}</span><small>${jours(x.j)}</small><b>${x.h} h</b><i>›</i></button>`).join("")
+          : `<p class="small">${q ? "Aucun chantier ne correspond." : "Aucun chantier pointé pour l'instant."}</p>`}</div>
+        ${list.length ? `<p class="small pt-tip">Touchez un chantier pour voir les heures et les jours de chaque personne, depuis le début.</p>` : ""}`;
+    },
+
     known() {
       const docs = this.all().sort((a, b) => String(b.date).localeCompare(String(a.date)));
       const pe = new Map(), ch = new Map(), trv = new Map(), allT = new Map();
@@ -228,6 +274,7 @@
           <div class="pt-seg" role="tablist">
             <button data-v="jour">Pointage journalier</button>
             <button data-v="mois">Pointage mensuel</button>
+            <button data-v="chantiers">Chantiers</button>
           </div>
           <span class="pt-st" id="ptSt"><i></i><span>save</span></span>
         </div>
@@ -253,7 +300,7 @@
         const ml = e.target.closest("[data-mail]"); if (ml) return this.sendMail(ml.dataset.mail);
         if (e.target.closest("[data-today]")) { this.date = isoToday(); this.month = this.date.slice(0, 7); return this.renderPc(); }
         const pr = e.target.closest("[data-person]"); if (pr) { this.person = pr.dataset.person; this.chantier = null; return this.renderPc(); }
-        const chx = e.target.closest("[data-chantier]"); if (chx) { this.chantier = chx.dataset.chantier; this.chScope = "mois"; this.person = null; return this.renderPc(); }
+        const chx = e.target.closest("[data-chantier]"); if (chx) { this.chantier = chx.dataset.chantier; this.chScope = this.view === "chantiers" ? "tout" : "mois"; this.person = null; window.scrollTo(0, 0); return this.renderPc(); }
         const sc = e.target.closest("[data-scope]"); if (sc) { this.chScope = sc.dataset.scope; return this.renderPc(); }
         if (e.target.closest("[data-person-back]")) { this.person = null; this.chantier = null; return this.renderPc(); }
         const dj = e.target.closest("[data-day]");
@@ -264,6 +311,7 @@
         if (e.target.id === "ptDate" && e.target.value) { this.date = e.target.value; this.renderPc(); }
       });
       el.addEventListener("input", e => {
+        if (current === this && e.target.id === "ptChSearch") { this.chQ = e.target.value; return this.renderPc(); }
         const i = e.target; if (current !== this || !i.matches(".pt-grid input")) return;
         const s = +i.dataset.s, v = i.value;
         const ok = this.edit(this.date, s, d => {
@@ -300,6 +348,12 @@
       this.status();
 
       if (this.view === "mois") { this.built = ""; body.innerHTML = this.monthPc(); return; }
+      if (this.view === "chantiers") {
+        this.built = ""; const f = document.activeElement?.id === "ptChSearch", pos = f ? document.activeElement.selectionStart : 0;
+        body.innerHTML = this.chantiersPc();
+        if (f) { const i = $("#ptChSearch"); i && (i.focus(), i.setSelectionRange(pos, pos)); }
+        return;
+      }
       const sig = "jour|" + this.date;
       if (this.built !== sig) {
         this.built = sig;
@@ -310,7 +364,7 @@
             <input type="date" id="ptDate" value="${this.date}" aria-label="Date du pointage">
             <button class="btn" data-nav="1" aria-label="Jour suivant">›</button>
             <button class="btn" data-today ${rel === "Aujourd'hui" ? "disabled" : ""}>Aujourd'hui</button>
-            <button class="btn primary" data-mail="jour">Envoyer par mail</button>
+            <button class="btn primary" data-mail="jour">Envoyer en PDF par mail</button>
             <span class="pt-hint">Cases jaunes à remplir · <kbd>Entrée</kbd> case du dessous · <kbd>Ctrl</kbd>+<kbd>D</kbd> recopier la case du dessus</span>
           </div>
           <div class="pt-sheet">
@@ -459,7 +513,32 @@
           texts: { to: ME, subject: `Pointage mensuel RSG – ${frMonth(this.month)}`,
             body: `Bonjour,\n\nCi-joint le pointage mensuel : ${frMonth(this.month).toLowerCase()}.\n\n1. Heures totales par personne :\n${list(m.pers)}\n\n2. Heures totales réalisées par chantier :\n${list(m.ch)}\n\n3. Total des heures du mois : ${m.total} h\n\nRSG – Réalisations Soudures Générales` } };
       }
-      k.openMail({}, () => toast("Pointage prêt : il ne reste qu'à l'envoyer"), { ...o, label: "pointage", dialogTitle: "Envoyer le pointage par mail", fixedTo: ME });
+      return this.pdfMail(o);
+    },
+    // Crée le PDF récapitulatif et l'envoie : le message ne contient qu'une ligne, tout est dans le PDF.
+    // Téléphone : le PDF est partagé directement (Gmail l'a déjà en pièce jointe).
+    // PC : le PDF est enregistré dans Téléchargements et Gmail s'ouvre, il reste à glisser le PDF.
+    async pdfMail(o) {
+      const k = window.devisKit, ME = k.ENT.mail;
+      if (this.pdfBusy) return; this.pdfBusy = true;
+      const subject = o.texts.subject, body = `Bonjour,\n\nCi-joint le PDF ${o.what}.\n\nRSG – Réalisations Soudures Générales`;
+      toast("Création du PDF…");
+      try {
+        const blob = await k.makePDF({}, o);
+        if (window.RSG_SIM_MAIL) { await window.RSG_SIM_MAIL({ from: ME, to: ME, bcc: "", subject, body, file: o.name, blob }); return; }
+        const file = new File([blob], o.name, { type: "application/pdf" });
+        if (k.mobile() && navigator.canShare && navigator.canShare({ files: [file] })) {
+          try { await navigator.share({ files: [file], title: subject, text: body }); return; }
+          catch (e) { if (e?.name === "AbortError") return; }          // partage annulé : rien d'autre à faire
+        }
+        const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = o.name;
+        document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 8000);
+        if (k.mobile()) location.href = "mailto:" + encodeURIComponent(ME) + "?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(body);
+        else window.open("https://mail.google.com/mail/?view=cm&fs=1&authuser=" + encodeURIComponent(ME) + "&to=" + encodeURIComponent(ME) +
+          "&su=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(body), "_blank", "noopener");
+        toast("PDF enregistré dans Téléchargements : glissez-le dans le mail");
+      } catch (e) { toast(e?.message || String(e)); }
+      finally { this.pdfBusy = false; }
     },
 
     monthPc() {
@@ -475,9 +554,9 @@
           <button class="btn" data-today ${cur ? "disabled" : ""}>Mois en cours</button>
           ${this.chantier ? `<button class="btn" data-person-back>‹ Retour au récapitulatif du mois</button>
           <span class="pt-scope"><button data-scope="mois" class="${this.chScope !== "tout" ? "on" : ""}">Ce mois-ci</button><button data-scope="tout" class="${this.chScope === "tout" ? "on" : ""}">Depuis le début</button></span>
-          <button class="btn primary" data-mail="chantier">Envoyer par mail</button>`
+          <button class="btn primary" data-mail="chantier">Envoyer en PDF par mail</button>`
           : this.person ? `<button class="btn" data-person-back>‹ Retour au récapitulatif du mois</button>
-          <button class="btn primary" data-mail="personne">Envoyer par mail</button>` : `<button class="btn primary" data-mail="mois">Envoyer par mail</button>`}
+          <button class="btn primary" data-mail="personne">Envoyer en PDF par mail</button>` : `<button class="btn primary" data-mail="mois">Envoyer en PDF par mail</button>`}
           <span class="pt-hint">Calculé tout seul à partir des pointages journaliers : rien à remplir ici.</span>
         </div>
         <div class="pt-month">
@@ -496,7 +575,7 @@
       if (this.wz) return this.renderWz();
       this.el.innerHTML = `<div class="dv-m pt-m">
         <h1>Pointage RSG</h1>
-        <div class="dv-seg pt-mseg"><button data-v="jour">Journée</button><button data-v="mois">Mois</button></div>
+        <div class="dv-seg pt-mseg pt-mseg3"><button data-v="jour">Journée</button><button data-v="mois">Mois</button><button data-v="chantiers">Chantiers</button></div>
         <div id="ptBody"></div>
       </div>`;
       if (!this.mBound) {
@@ -510,7 +589,7 @@
     renderM() {
       const body = this.el.querySelector("#ptBody"); if (!body) return;
       this.el.querySelectorAll(".pt-mseg button[data-v]").forEach(b => b.classList.toggle("on", b.dataset.v === this.view));
-      body.innerHTML = this.view === "mois" ? this.monthM() : this.dayM();
+      body.innerHTML = this.view === "mois" ? this.monthM() : this.view === "chantiers" ? this.chantiersM() : this.dayM();
     },
     blocks(d) {
       const out = []; let cur = null;
@@ -547,7 +626,7 @@
           ${rows.map(r => `<div class="row"><span>${esc(r.nom)}</span><b>${H(r.v.reduce((a, b) => a + b, 0))}</b></div>`).join("")}
           ${sans.some(Boolean) ? `<div class="row sans"><span>${SANS}</span><b>${H(sans.reduce((a, b) => a + b, 0))}</b></div>` : ""}
           <div class="row tot"><span>Heures totales du jour</span><b>${total} h</b></div></div>
-          <button class="btn big" data-mail="jour">Envoyer le pointage du jour par mail</button>` : ""}`;
+          <button class="btn big" data-mail="jour">Envoyer le pointage du jour en PDF</button>` : ""}`;
     },
     personM() {
       const nom = this.person, p = this.personStats(this.month, nom);
@@ -564,25 +643,26 @@
           <div class="row tot"><span>Total de ${esc(nom)}</span><b>${p.total} h</b></div></div>
         ${p.days.length ? `<div class="dv-card pt-mdet pt-mdays"><h3>Détail par jour</h3>${p.days.map(d => `<div class="pday">
           <b>${esc(frShort(d.date))}</b>${d.blocks.map(b => `<div class="row"><span><em>${pad(b.from)}h – ${pad(b.to)}h</em> ${esc(b.c || SANS)}${b.t ? `<small> · ${esc(b.t)}</small>` : ""}</span><b>${b.hours.length} h</b></div>`).join("")}</div>`).join("")}</div>` : ""}
-        <button class="btn big" data-mail="personne">Envoyer le récapitulatif de ${esc(nom)} par mail</button>`;
+        <button class="btn big" data-mail="personne">Envoyer le récapitulatif de ${esc(nom)} en PDF</button>`;
     },
     chantierM() {
-      const nom = this.chantier, tout = this.chScope === "tout", c = this.chantierStats(tout ? null : this.month, nom);
+      const liste = this.view === "chantiers";
+      const nom = this.chantier, tout = liste || this.chScope === "tout", c = this.chantierStats(tout ? null : this.month, nom);
       return `
-        <button class="btn pt-back" data-person-back>‹ Récapitulatif du mois</button>
+        <button class="btn pt-back" data-person-back>‹ ${liste ? "Liste des chantiers" : "Récapitulatif du mois"}</button>
         <div class="pt-mdate">
           ${tout ? "<span></span>" : `<button data-mnav="-1" aria-label="Mois précédent">‹</button>`}
           <label><b>${esc(nom)}</b><span>${tout ? "Depuis le début" : frMonth(this.month)}</span></label>
           ${tout ? "<span></span>" : `<button data-mnav="1" aria-label="Mois suivant">›</button>`}
         </div>
-        <div class="dv-seg pt-mseg"><button data-scope="mois" class="${tout ? "" : "on"}">Ce mois-ci</button><button data-scope="tout" class="${tout ? "on" : ""}">Depuis le début</button></div>
+        ${liste ? "" : `<div class="dv-seg pt-mseg"><button data-scope="mois" class="${tout ? "" : "on"}">Ce mois-ci</button><button data-scope="tout" class="${tout ? "on" : ""}">Depuis le début</button></div>`}
         <div class="dv-card pt-mdet"><h3>Heures par personne</h3>${c.pers.length
           ? c.pers.map(x => `<div class="row"><span>${esc(x.nom)}</span><small>${jours(x.j)}</small><b>${x.h} h</b></div>`).join("")
           : `<p class="small">Aucune heure sur ce chantier pour cette période.</p>`}
           <div class="row tot"><span>Total sur le chantier</span><b>${c.total} h</b></div></div>
         ${c.days.length ? `<div class="dv-card pt-mdet pt-mdays"><h3>Détail par jour</h3>${c.days.map(d => `<div class="pday">
           <b>${esc(frShort(d.date))}${tout ? " " + d.date.slice(0, 4) : ""}</b>${d.rows.map(r => `<div class="row"><span><em>${pad(r.from)}h – ${pad(r.to)}h</em> ${esc(r.pers)}${r.t ? `<small> · ${esc(r.t)}</small>` : ""}</span><b>${r.h} h</b></div>`).join("")}</div>`).join("")}</div>` : ""}
-        <button class="btn big" data-mail="chantier">Envoyer la synthèse du chantier par mail</button>`;
+        <button class="btn big" data-mail="chantier">Envoyer la synthèse du chantier en PDF</button>`;
     },
     monthM() {
       if (this.chantier) return this.chantierM();
@@ -602,14 +682,14 @@
         ${list("2. Heures totales réalisées par chantier", m.ch, "Aucun chantier ce mois-ci.")}
         ${m.ch.length ? `<p class="small pt-tip">Touchez un chantier pour voir qui y a travaillé et combien de temps.</p>` : ""}
         <div class="dv-card pt-mdet"><h3>3. Total des heures du mois</h3><div class="row tot"><span>Total des heures du mois</span><b>${m.total} h</b></div></div>
-        <button class="btn big" data-mail="mois">Envoyer le pointage du mois par mail</button>`;
+        <button class="btn big" data-mail="mois">Envoyer le pointage du mois en PDF</button>`;
     },
     clickM(e) {
       if (current !== this || this.mode !== "m") return;
       const t = e.target;
       if (this.wz) return this.clickWz(e);
       const pr = t.closest("[data-person]"); if (pr) { this.person = pr.dataset.person; this.chantier = null; window.scrollTo(0, 0); return this.renderM(); }
-      const chx = t.closest("[data-chantier]"); if (chx) { this.chantier = chx.dataset.chantier; this.chScope = "mois"; this.person = null; window.scrollTo(0, 0); return this.renderM(); }
+      const chx = t.closest("[data-chantier]"); if (chx) { this.chantier = chx.dataset.chantier; this.chScope = this.view === "chantiers" ? "tout" : "mois"; this.person = null; window.scrollTo(0, 0); return this.renderM(); }
       const sc = t.closest("[data-scope]"); if (sc) { this.chScope = sc.dataset.scope; return this.renderM(); }
       if (t.closest("[data-person-back]")) { this.person = null; this.chantier = null; return this.renderM(); }
       const v = t.closest(".pt-mseg [data-v]");
@@ -643,6 +723,10 @@
       if (e.target.id === "wzDate" && e.target.value && this.wz) { this.wz.date = e.target.value; this.renderWz(); }
     },
     inputM(e) {
+      if (current === this && e.target.id === "ptChSearchM") {
+        this.chQ = e.target.value; const pos = e.target.selectionStart; this.renderM();
+        const i = $("#ptChSearchM"); i && (i.focus(), i.setSelectionRange(pos, pos)); return;
+      }
       if (current !== this || !this.wz) return;
       const i = e.target;
       if (i.id === "wzNom") { this.wz.nom = i.value; this.el.querySelectorAll("[data-pers]").forEach(b => b.classList.toggle("on", key(b.dataset.pers) === key(i.value))); }
