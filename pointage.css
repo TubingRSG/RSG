@@ -115,6 +115,7 @@
 .pt-mdet .row.sans{color:var(--muted);font-style:italic}
 .pt-mdet .row.tot{background:var(--brand);color:#fff;border-radius:10px;padding:10px 12px;border:0;margin-top:6px;font-weight:700}
 .pt-mdet .row.tot b{font-size:19px}
+.pt-mdet .row.tot small{color:#fff;opacity:.85;font-weight:600}
 .pt-mdet .small{margin:0}
 
 /* assistant */

@@ -1,7 +1,7 @@
 // RSG — garde l'application sur l'appareil pour qu'elle s'ouvre même sans Internet.
 // Les données, elles, viennent de la base (ou de la dernière copie gardée par l'application).
-const CACHE = "rsg-v15";
-const SHELL = ["./", "./index.html", "./logo.png", "./favicon.ico", "./icon-192.png", "./icon-512.png", "./manifest.json", "./devis.js?v=15", "./devis.css?v=15", "./logo-devis.png", "./pointage.js?v=15", "./pointage.css?v=15", "./factures.js?v=15", "./factures.css?v=15", "./avenants.js?v=15"];
+const CACHE = "rsg-v16";
+const SHELL = ["./", "./index.html", "./logo.png", "./favicon.ico", "./icon-192.png", "./icon-512.png", "./manifest.json", "./devis.js?v=16", "./devis.css?v=16", "./logo-devis.png", "./pointage.js?v=16", "./pointage.css?v=16", "./factures.js?v=16", "./factures.css?v=16", "./avenants.js?v=16"];
 const LIBS = [
   "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js",
   "https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js",

@@ -27,6 +27,7 @@
   const filled = e => !!(e && (tr(e.c) || tr(e.t)));
   const H = n => (n ? n + " h" : "–");
   const jours = n => n + " j";
+  const joursL = n => n + (n > 1 ? " jours" : " jour");
   const initials = n => (tr(n).split(/\s+/).map(w => w[0]).join("").slice(0, 2) || "?").toUpperCase();
   const relDay = iso => { const t = isoToday(); return iso === t ? "Aujourd'hui" : iso === addDays(t, -1) ? "Hier" : iso === addDays(t, 1) ? "Demain" : ""; };
 
@@ -138,7 +139,7 @@
     personSheet(ym, nom, extra = "") {
       const p = this.personStats(ym, nom);
       return `<div class="pt-sheet pt-msheet" ${extra}>
-        <div class="pt-title"><img src="${LOGO()}" alt="RSG"><div><b>RÉCAPITULATIF DES HEURES</b><span>${esc(nom)} · ${frMonth(ym)}</span></div></div>
+        <div class="pt-title"><img src="${LOGO()}" alt="RSG"><div><b>RÉCAPITULATIF DES HEURES</b><span>${esc(nom)} · ${frMonth(ym)} · ${p.total} h · ${joursL(p.nbJours)}</span></div></div>
         <h2>1. Heures par chantier</h2>
         <table class="pt-sum"><thead><tr><th>Chantier</th><th>Heures totales</th><th>Jours</th></tr></thead>
           <tbody>${p.ch.length ? p.ch.map(x => `<tr><td>${esc(x.nom)}</td><td class="b">${H(x.h)}</td><td>${jours(x.j)}</td></tr>`).join("")
@@ -150,7 +151,7 @@
               <td>${pad(b.from)}h – ${pad(b.to)}h</td><td>${esc(b.c || SANS)}</td><td>${esc(b.t)}</td><td class="b">${b.hours.length} h</td></tr>`).join("")).join("")
             : `<tr><td colspan="5" class="empty">—</td></tr>`}</tbody></table>
         <h2>3. Total des heures du mois</h2>
-        <div class="pt-total"><span>Total des heures de ${esc(nom)}</span><b>${p.total} h · ${jours(p.nbJours)}</b></div>
+        <div class="pt-total"><span>Total des heures de ${esc(nom)}</span><b>${p.total} h · ${joursL(p.nbJours)}</b></div>
       </div>`;
     },
 
@@ -634,13 +635,13 @@
         <button class="btn pt-back" data-person-back>‹ Récapitulatif du mois</button>
         <div class="pt-mdate">
           <button data-mnav="-1" aria-label="Mois précédent">‹</button>
-          <label><b>${esc(nom)}</b><span>${frMonth(this.month)}</span></label>
+          <label><b>${esc(nom)}</b><span>${frMonth(this.month)} · ${p.total} h · ${joursL(p.nbJours)}</span></label>
           <button data-mnav="1" aria-label="Mois suivant">›</button>
         </div>
         <div class="dv-card pt-mdet"><h3>Heures par chantier</h3>${p.ch.length
           ? p.ch.map(x => `<div class="row"><span>${esc(x.nom)}</span><small>${jours(x.j)}</small><b>${x.h} h</b></div>`).join("")
           : `<p class="small">Aucune heure pointée ce mois-ci.</p>`}
-          <div class="row tot"><span>Total de ${esc(nom)}</span><b>${p.total} h</b></div></div>
+          <div class="row tot"><span>Total de ${esc(nom)}</span><small>${joursL(p.nbJours)}</small><b>${p.total} h</b></div></div>
         ${p.days.length ? `<div class="dv-card pt-mdet pt-mdays"><h3>Détail par jour</h3>${p.days.map(d => `<div class="pday">
           <b>${esc(frShort(d.date))}</b>${d.blocks.map(b => `<div class="row"><span><em>${pad(b.from)}h – ${pad(b.to)}h</em> ${esc(b.c || SANS)}${b.t ? `<small> · ${esc(b.t)}</small>` : ""}</span><b>${b.hours.length} h</b></div>`).join("")}</div>`).join("")}</div>` : ""}
         <button class="btn big" data-mail="personne">Envoyer le récapitulatif de ${esc(nom)} en PDF</button>`;
