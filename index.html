@@ -13,13 +13,19 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<link rel="stylesheet" href="devis.css?v=16">
-<script src="devis.js?v=16"></script>
-<link rel="stylesheet" href="pointage.css?v=16">
-<script src="pointage.js?v=16"></script>
-<link rel="stylesheet" href="factures.css?v=16">
-<script src="factures.js?v=16"></script>
-<script src="avenants.js?v=16"></script>
+<link rel="stylesheet" href="devis.css?v=17">
+<script src="devis.js?v=17"></script>
+<link rel="stylesheet" href="pointage.css?v=17">
+<script src="pointage.js?v=17"></script>
+<link rel="stylesheet" href="factures.css?v=17">
+<script src="factures.js?v=17"></script>
+<script src="avenants.js?v=17"></script>
+<link rel="stylesheet" href="compta.css?v=17">
+<script src="compta.js?v=17"></script>
+<script src="synthese.js?v=17"></script>
+<script src="annuel.js?v=17"></script>
+<link rel="stylesheet" href="fonctions.css?v=17">
+<script src="fonctions.js?v=17"></script>
 <style>
 /* RSG : bandeau noir du logo + barre d'onglets ; chaque onglet occupe la zone principale. */
 :root{
@@ -65,7 +71,7 @@ button{cursor:pointer}
 .soonpage h1{font-size:24px}
 .soonpage p{margin:0;color:var(--muted)}
 .soonpage .back{margin-top:8px}
-@media (max-width:560px){.sync span{display:none}.hide-sm{display:none}.brandblock{--logo-h:32px}.tagline{font-size:10px;letter-spacing:.03em}.tab{flex:1 1 0;white-space:normal;text-align:center;padding:8px 6px 10px;font-size:13px;line-height:1.2}.tab .soon{display:inline-block;margin:3px 0 0}}
+@media (max-width:560px){.sync span{display:none}.hide-sm{display:none}.brandblock{--logo-h:32px}.tagline{font-size:10px;letter-spacing:.03em}.tab{flex:1 0 auto;min-width:64px;max-width:96px;white-space:normal;text-align:center;padding:8px 6px 10px;font-size:13px;line-height:1.2}.tab .soon{display:inline-block;margin:3px 0 0}}
 
 .banner{background:var(--zero-bg);color:var(--ink);padding:10px max(16px,env(safe-area-inset-left));font-size:14px;text-align:center}
 
@@ -635,13 +641,20 @@ const pointage = window.pointageTab;
 /* ---------- Onglet Création de facture (fichier factures.js) ---------- */
 const factures = window.factureTab;
 
-const TABS = [pointage, barres, devis, factures];   // les prochains onglets s'ajouteront ici
+/* ---------- Onglet Comptabilité (fichier compta.js) ---------- */
+const compta = window.comptaTab;
+
+/* ---------- Onglet Fonctionnalités (fichier fonctions.js) ---------- */
+const fonctions = window.fonctionsTab;
+
+const TABS = [pointage, fonctions, barres, devis, factures, compta];   // les prochains onglets s'ajouteront ici
 let current = null;
 function showTab(id) {
   const t = TABS.find(x => x.id === id) || TABS[0];
   current = t;
   $("#tabs").innerHTML = TABS.map(x => `<button class="tab" role="tab" aria-selected="${x === t}" data-tab="${x.id}">${esc(x.title)}${x.soon ? '<span class="soon">bientôt</span>' : ""}</button>`).join("");
   t.mount($("#main"));
+  try { $("#tabs .tab[aria-selected=\"true\"]")?.scrollIntoView({ inline: "nearest", block: "nearest" }); } catch {}
   try { localStorage.setItem("rsg-tab", t.id); } catch {}
 }
 document.addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) showTab(b.dataset.tab); });

@@ -1,0 +1,389 @@
+/* =====================================================================
+   RSG — Comptabilité › sous-onglet « Synthèse » : rentabilité de chaque chantier
+   Pour un chantier (nom utilisé dans le pointage et sur les factures / tickets) :
+     prix vendu HT  (devis lié + avenants non refusés, ou prix saisi à la main)
+   − achats        (factures / tickets de l'onglet Comptabilité avec ce chantier)
+   − charges sociales : revente × taux revente + prestation × taux prestation
+                        (la répartition revente / prestation est décidée chantier par chantier)
+   = bénéfice net, avec le temps passé (jours, heures, personnes) venant du pointage.
+   Ordre du calcul : prix vendu HT − charges sociales (sur le chiffre d'affaires)
+   − factures / tickets HT − coût des autres personnes = bénéfice net,
+   puis ce que gagne RSG : bénéfice net ÷ jours RSG et ÷ heures RSG.
+   Données : collection « compta_synthese » — une fiche par chantier
+   { nom, devisId, prix, vente, presta, couts: { personne: { mode, v } } },
+   la fiche « __taux » { vente, presta } et « __tarifs » (dernier tarif de chaque personne).
+   ===================================================================== */
+"use strict";
+(function () {
+  const COL = "compta_synthese", TAUX_ID = "__taux", TARIFS_ID = "__tarifs", SANS = "Sans chantier indiqué";
+  const MODES = { forfait: "Forfait", jour: "Par jour", heure: "Par heure" };
+  const isRSG = n => key(n) === "rsg";
+  const TAUX_DEF = { vente: 12.3, presta: 25.6 };
+  const K = () => window.devisKit;
+  const P = () => window.pointageTab;
+  const pad = n => String(n).padStart(2, "0");
+  const tr = s => String(s ?? "").trim();
+  const key = s => norm(tr(s));
+  const idOf = nom => "ch_" + (key(nom).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "x");
+  const r2 = v => Math.round(v * 100) / 100;
+  const eur = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
+  const money = v => (v == null || !isFinite(v)) ? "—" : eur.format(v);
+  const num = s => { const t = String(s ?? "").replace(/\s|€|%/g, "").replace(",", "."); if (t === "") return null; const v = parseFloat(t); return isFinite(v) ? r2(v) : null; };
+  const inp = v => v == null ? "" : String(v).replace(".", ",");
+  const pct = v => String(v).replace(".", ",") + " %";
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+  const frMonth = ym => cap(new Date(ym + "-15T12:00:00").toLocaleDateString("fr-FR", { month: "long", year: "numeric" }));
+  const fr = iso => iso ? new Date(iso + "T12:00:00").toLocaleDateString("fr-FR") : "";
+  const frDay = iso => cap(new Date(iso + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }));
+  const isoToday = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+  const addMonths = (ym, n) => { let [y, m] = ym.split("-").map(Number); m += n; while (m < 1) { m += 12; y--; } while (m > 12) { m -= 12; y++; } return `${y}-${pad(m)}`; };
+  const mobile = () => matchMedia("(max-width: 760px)").matches;
+  const h = n => n + " h", j = n => n + (n > 1 ? " jours" : " jour");
+
+  /* ----------------------------- calculs ----------------------------- */
+  const taux = () => { const t = store.get(COL, TAUX_ID) || {}; return { vente: t.vente ?? TAUX_DEF.vente, presta: t.presta ?? TAUX_DEF.presta }; };
+  const conf = nom => store.get(COL, idOf(nom)) || null;
+  const htOf = d => K().calc(d).ht;
+  const devisLabel = d => `${d.numero || "Devis"} · ${tr(d.client?.nom) || "client ?"}${tr(d.client?.ref) ? " · " + tr(d.client.ref) : ""}`;
+
+  // devis proposé automatiquement : le nom du chantier se retrouve dans le nom du client du devis
+  function guessDevis(nom) {
+    const k = key(nom); if (k.length < 3) return null;
+    const ok = store.list("devis").filter(d => d.statut !== "refuse" && key(d.client?.nom).split(/[^a-z0-9]+/).includes(k));
+    ok.sort((a, b) => (b.statut === "accepte") - (a.statut === "accepte") || String(b.date).localeCompare(String(a.date)));
+    return ok[0]?.id || null;
+  }
+  function linkedDevis(nom) {
+    const c = conf(nom);
+    if (c && c.devisId !== undefined) return { id: c.devisId || null, auto: false };
+    return { id: guessDevis(nom), auto: true };
+  }
+
+  // toutes les infos d'un chantier (depuis le début)
+  function stats(nom) {
+    const c = conf(nom) || {}, link = linkedDevis(nom), dv = link.id ? store.get("devis", link.id) : null;
+    const avs = dv ? store.list("avenants").filter(a => a.devisId === dv.id && a.statut !== "refuse") : [];
+    const devisHT = dv ? r2(htOf(dv)) : null, avHT = r2(avs.reduce((s, a) => s + htOf(a), 0));
+    const calcPrix = dv ? r2(devisHT + avHT) : null;
+    const prix = c.prix != null ? c.prix : calcPrix;
+    const facts = dv ? store.list("factures").filter(f => f.devisId === dv.id) : [];
+    const fHT = f => r2(htOf(f) - (K().num(f.deduit) || 0) / (1 + (f.tva ?? 0.2)));
+    const facture = r2(facts.reduce((s, f) => s + fHT(f), 0)), encaisse = r2(facts.filter(f => f.statut === "payee").reduce((s, f) => s + fHT(f), 0));
+    const temps = P()?.chantierStats ? P().chantierStats(null, nom) : { pers: [], total: 0, nbJours: 0, days: [] };
+    const achatsL = store.list("compta").filter(p => key(p.chantier) === key(nom)).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    const HT = p => window.comptaTab?.htOf ? window.comptaTab.htOf(p) || 0 : (p.ttc || 0) / 1.2;
+    const achats = r2(achatsL.reduce((s, p) => s + HT(p), 0)), achatsTTC = r2(achatsL.reduce((s, p) => s + (p.ttc || 0), 0));
+    // coût des autres personnes (RSG n'est pas compté : c'est ce qu'il gagne qu'on calcule)
+    const tarifs = store.get(COL, TARIFS_ID) || {};
+    const pers = temps.pers.map(x => {
+      if (isRSG(x.nom)) return { ...x, rsg: true };
+      const k = key(x.nom), saved = c.couts?.[k], prop = !saved && tarifs[k] ? tarifs[k] : null, cfg = saved || prop;
+      const cout = !cfg || cfg.v == null ? null : r2(cfg.mode === "forfait" ? cfg.v : cfg.mode === "jour" ? cfg.v * x.j : cfg.v * x.h);
+      return { ...x, k, mode: cfg?.mode || "heure", v: cfg?.v ?? null, cout, propose: !!prop };
+    });
+    const autres = pers.filter(x => !x.rsg), manque = autres.filter(x => x.cout == null);
+    const coutAutres = r2(autres.reduce((s, x) => s + (x.cout || 0), 0));
+    const rsg = pers.find(x => x.rsg) || null;
+    const t = taux(), vente = c.vente ?? null, presta = c.presta ?? null;
+    const reparti = vente != null || presta != null;
+    const cv = reparti ? r2((vente || 0) * t.vente / 100) : null, cp = reparti ? r2((presta || 0) * t.presta / 100) : null;
+    const charges = reparti ? r2(cv + cp) : null;
+    const apres = prix != null && reparti ? r2(prix - charges) : null;
+    const net = apres != null ? r2(apres - achats - coutAutres) : null;
+    const ecart = prix != null && reparti ? r2(prix - (vente || 0) - (presta || 0)) : 0;
+    return { nom, c, link, dv, avs, devisHT, avHT, calcPrix, prix, manuel: c.prix != null, facts, facture, encaisse, temps, achatsL, achats, achatsTTC,
+      pers, autres, manque, coutAutres, rsg, HT,
+      t, vente, presta, reparti, cv, cp, charges, apres, net, ecart,
+      enc: !!c.encaisse, encLe: c.encaisse ? (c.encaisseLe || null) : null,
+      rsgJour: net != null && rsg?.j ? r2(net / rsg.j) : null, rsgHeure: net != null && rsg?.h ? r2(net / rsg.h) : null,
+      marge: net != null && prix ? Math.round(net / prix * 1000) / 10 : null };
+  }
+
+  // liste des chantiers : pointage + factures / tickets + chantiers déjà réglés ici
+  function chantiers() {
+    const m = new Map(), add = n => { const k = key(n); if (k && n !== SANS && !m.has(k)) m.set(k, tr(n)); };
+    for (const c of (P()?.allChantiers ? P().allChantiers() : [])) add(c.nom);
+    for (const p of store.list("compta")) add(p.chantier);
+    for (const c of store.list(COL)) if (c.id !== TAUX_ID && c.id !== TARIFS_ID) add(c.nom);
+    return [...m.values()];
+  }
+  function activeIn(nom, ym) {
+    const t = P()?.chantierStats ? P().chantierStats(ym, nom).total : 0;
+    return t > 0 || store.list("compta").some(p => key(p.chantier) === key(nom) && String(p.date || "").startsWith(ym));
+  }
+  function lastDate(nom) {
+    const s = P()?.chantierStats ? P().chantierStats(null, nom).last || "" : "";
+    const a = store.list("compta").filter(p => key(p.chantier) === key(nom)).map(p => p.date || "").sort().at(-1) || "";
+    return s > a ? s : a;
+  }
+
+  async function saveConf(nom, patch) {
+    if (!canEdit()) return false;
+    try {
+      const id = idOf(nom);
+      if (store.get(COL, id)) await store.patch(COL, id, patch);
+      else await store.create(COL, { nom, ...patch }, id);
+      return true;
+    } catch (e) { toast(frError(e)); return false; }
+  }
+
+  /* ----------------------------- affichage ----------------------------- */
+  const S = {
+    ym: null, scope: "mois", open: null,
+
+    html(tab) {
+      this.ym ||= isoToday().slice(0, 7);
+      const m = mobile();
+      if (m && this.open) return this.detail(this.open, true);
+      const all = chantiers(), list = (this.scope === "tout" ? all : all.filter(n => activeIn(n, this.ym)))
+        .map(n => stats(n)).sort((a, b) => lastDate(b.nom).localeCompare(lastDate(a.nom)) || a.nom.localeCompare(b.nom, "fr"));
+      if (!m && (!this.open || !list.some(s => key(s.nom) === key(this.open)))) this.open = list[0]?.nom || null;
+      const t = taux();
+      const head = `<div class="sy-bar">
+          <div class="cp-mnav">
+            <button class="btn" data-sy-mnav="-1" aria-label="Mois précédent" ${this.scope === "tout" ? "disabled" : ""}>‹</button>
+            <b>${this.scope === "tout" ? "Tous les chantiers" : frMonth(this.ym)}</b>
+            <button class="btn" data-sy-mnav="1" aria-label="Mois suivant" ${this.scope === "tout" ? "disabled" : ""}>›</button>
+          </div>
+          <div class="sy-scope"><button data-sy-scope="mois" class="${this.scope === "mois" ? "on" : ""}">Par mois</button><button data-sy-scope="tout" class="${this.scope === "tout" ? "on" : ""}">Tous</button></div>
+          <div class="sy-taux">Charges sociales : revente <input data-sy-taux="vente" inputmode="decimal" value="${inp(t.vente)}" aria-label="Taux revente"> % · prestation <input data-sy-taux="presta" inputmode="decimal" value="${inp(t.presta)}" aria-label="Taux prestation"> %</div>
+        </div>`;
+      const rows = list.length ? list.map(s => this.row(s)).join("")
+        : `<div class="dv-card cp-empty"><b>Aucun chantier ${this.scope === "tout" ? "" : "en " + frMonth(this.ym).toLowerCase()}.</b><span>Un chantier apparaît ici dès qu'il a des heures au pointage ou une facture / un ticket à son nom.</span></div>`;
+      const mois = this.scope === "mois" ? this.monthBox(all) : "";
+      const hint = this.scope === "mois" ? `<p class="sy-hint">Chantiers travaillés ou avec des achats ce mois-ci. Les chiffres sont ceux du chantier entier, depuis le début.</p>` : "";
+      if (m) return head + mois + hint + `<div class="sy-list">${rows}</div>`;
+      return head + mois + `<div class="sy-pc"><div><div class="sy-list">${rows}</div>${hint}</div><section class="sy-detail">${this.open ? this.detail(this.open, false) : ""}</section></div>`;
+    },
+
+    // synthèse du mois : chiffre d'affaires encaissé ce mois-ci et ce qu'il faut déclarer à l'URSSAF
+    monthBox(all) {
+      const enc = all.map(n => stats(n)).filter(x => x.enc && x.encLe && x.encLe.startsWith(this.ym));
+      const sum = f => r2(enc.reduce((a, x) => a + (f(x) || 0), 0));
+      const ca = sum(x => x.prix), v = sum(x => x.vente), p = sum(x => x.presta), cv = sum(x => x.cv), cp = sum(x => x.cp), t = taux();
+      const manque = enc.filter(x => !x.reparti).length, mn = frMonth(this.ym).toLowerCase();
+      return `<div class="dv-card sy-month">
+        <div class="sy-mca"><span>Chiffre d'affaires encaissé en ${mn}</span><b>${money(ca)}</b>
+          <small>${enc.length ? `${enc.length} chantier${enc.length > 1 ? "s" : ""} : ${enc.map(x => esc(x.nom)).join(", ")}` : "Aucun chantier encaissé ce mois-ci"}</small></div>
+        <div class="sy-murs"><span>À déclarer à l'URSSAF pour ${mn}</span>
+          <table><thead><tr><th></th><th>Chiffre d'affaires</th><th>Charges</th></tr></thead><tbody>
+            <tr><td>Revente (${pct(t.vente)})</td><td>${money(v)}</td><td>${money(cv)}</td></tr>
+            <tr><td>Prestation (${pct(t.presta)})</td><td>${money(p)}</td><td>${money(cp)}</td></tr>
+            <tr class="tot"><td>Total</td><td>${money(r2(v + p))}</td><td>${money(r2(cv + cp))}</td></tr></tbody></table>
+          ${manque ? `<p class="sy-warn">${manque} chantier${manque > 1 ? "s" : ""} encaissé${manque > 1 ? "s" : ""} sans répartition revente / prestation : à compléter.</p>` : ""}</div>
+      </div>`;
+    },
+
+    row(s) {
+      const on = !mobile() && key(s.nom) === key(this.open);
+      const res = s.net != null ? `<em class="${s.net < 0 ? "neg" : "pos"}">${money(s.net)}</em>` : s.prix == null ? `<em class="todo">Prix ?</em>` : `<em class="todo">À répartir</em>`;
+      return `<button class="sy-row ${on ? "on" : ""}" data-sy-open="${esc(s.nom)}">
+        <span class="n"><b><i class="sy-dot ${s.enc ? "ok" : "no"}" title="${s.enc ? "Encaissé" : "Non encaissé"}"></i>${esc(s.nom)}</b><small>${s.temps.total ? `${h(s.temps.total)} · ${j(s.temps.nbJours)}` : "Pas d'heures pointées"}${s.prix != null ? " · vendu " + money(s.prix) : ""}</small></span>
+        ${res}<i>›</i></button>`;
+    },
+
+    detail(nom, m) {
+      const s = stats(nom), dvs = store.list("devis").sort((a, b) => String(b.date).localeCompare(String(a.date)));
+      const T = s.temps;
+      return `${m ? `<button class="btn pt-back" data-sy-back>‹ Liste des chantiers</button>` : ""}
+      <div class="sy-head"><h2>${esc(s.nom)}</h2><span>${T.first ? `Du ${fr(T.first)} au ${fr(T.last)}` : ""}</span>
+        <span class="sy-pdfbtns"><button class="btn primary" data-sy-mail>Envoyer en PDF par mail</button><button class="btn" data-sy-pdf>Enregistrer en PDF</button></span></div>
+      ${this.voyant(s)}
+
+      <div class="dv-card sy-card">
+        <h3>1. Prix vendu</h3>
+        <label class="sy-line"><span>Devis lié</span>
+          <select data-sy-devis><option value="">— Aucun devis —</option>${dvs.map(d => `<option value="${d.id}" ${d.id === s.link.id ? "selected" : ""}>${esc(devisLabel(d))}</option>`).join("")}</select></label>
+        ${s.link.auto && s.dv ? `<p class="sy-note">Devis trouvé automatiquement avec le nom du chantier : vérifiez-le.</p>` : ""}
+        ${s.dv ? `<div class="sy-kv"><span>Devis ${esc(s.dv.numero)}</span><b>${money(s.devisHT)} HT</b></div>
+          ${s.avs.length ? `<div class="sy-kv"><span>Avenant${s.avs.length > 1 ? "s" : ""} (${s.avs.length})</span><b>${s.avHT < 0 ? "− " : "+ "}${money(Math.abs(s.avHT))} HT</b></div>` : ""}` : ""}
+        <label class="sy-line"><span>Prix vendu HT ${s.manuel ? `<button class="cp-link" data-sy-prixauto>reprendre le devis</button>` : ""}</span>
+          <input data-sy-prix inputmode="decimal" value="${inp(s.prix)}" placeholder="0,00" class="${s.manuel ? "man" : ""}"></label>
+        ${s.dv ? `<p class="sy-note">Facturé : ${money(s.facture)} HT · encaissé : ${money(s.encaisse)} HT</p>` : ""}
+      </div>
+
+      <div class="dv-card sy-card">
+        <h3>2. Temps passé</h3>
+        <div class="sy-big"><div><b>${T.nbJours}</b><span>jour${T.nbJours > 1 ? "s" : ""}</span></div><div><b>${T.total}</b><span>heure${T.total > 1 ? "s" : ""}</span></div><div><b>${T.pers.length}</b><span>personne${T.pers.length > 1 ? "s" : ""}</span></div></div>
+        ${s.pers.length ? s.pers.map(p => p.rsg
+          ? `<div class="sy-pers"><div class="sy-kv"><span><b>${esc(p.nom)}</b></span><small>${j(p.j)}</small><b>${h(p.h)}</b></div><p class="sy-note">Pas de coût : votre gain est calculé à la fin (par jour et par heure).</p></div>`
+          : `<div class="sy-pers"><div class="sy-kv"><span><b>${esc(p.nom)}</b></span><small>${j(p.j)}</small><b>${h(p.h)}</b></div>
+              <div class="sy-cout"><div class="sy-mode">${Object.entries(MODES).map(([m, l]) => `<button data-sy-cmode="${m}" data-p="${esc(p.k)}" class="${p.mode === m ? "on" : ""}">${l}</button>`).join("")}</div>
+                <label class="sy-tarif"><input data-sy-cval data-p="${esc(p.k)}" inputmode="decimal" value="${inp(p.v)}" placeholder="0,00" aria-label="Tarif de ${esc(p.nom)}"><span>${p.mode === "forfait" ? "€ au total" : p.mode === "jour" ? "€ / jour" : "€ / heure"}</span></label>
+                <b class="${p.cout == null ? "todo" : ""}">${p.cout == null ? "Tarif ?" : "= " + money(p.cout)}</b></div>
+              ${p.propose ? `<p class="sy-note">Dernier tarif utilisé pour ${esc(p.nom)}, proposé automatiquement.</p>` : ""}
+              ${p.mode !== "forfait" && p.v != null ? `<p class="sy-note">${p.mode === "jour" ? `${j(p.j)} × ${money(p.v)}` : `${h(p.h)} × ${money(p.v)}`}</p>` : ""}</div>`).join("")
+          : `<p class="sy-note">Aucune heure pointée sur ce chantier.</p>`}
+        ${s.autres.length ? `<div class="sy-kv tot"><span>Coût des autres personnes</span><b>${money(s.coutAutres)}</b></div>` : ""}
+      </div>
+
+      <div class="dv-card sy-card">
+        <h3>3. Factures et tickets du chantier</h3>
+        ${s.achatsL.length ? s.achatsL.map(p => `<div class="sy-kv"><span>${esc(frDay(p.date))} · ${esc(p.fournisseur || "—")}</span><small>${money(p.ttc)} TTC</small><b>${money(s.HT(p))} HT</b></div>`).join("")
+          + `<div class="sy-kv tot"><span>Total des achats</span><small>${money(s.achatsTTC)} TTC</small><b>${money(s.achats)} HT</b></div>`
+          : `<p class="sy-note">Aucune facture ni ticket avec le chantier « ${esc(s.nom)} ». Renseignez le chantier dans « Factures / tickets ».</p>`}
+      </div>
+
+      <div class="dv-card sy-card">
+        <h3>4. Ce que vous déclarez</h3>
+        <p class="sy-note">Sur le prix vendu${s.prix != null ? ` (${money(s.prix)})` : ""}, combien déclarez-vous en revente et en prestation ? Saisissez l'un, l'autre se calcule tout seul.</p>
+        <div class="sy-split">
+          <label><span>Revente (${pct(s.t.vente)})</span><input data-sy-part="vente" inputmode="decimal" value="${inp(s.vente)}" placeholder="0,00"></label>
+          <label><span>Prestation (${pct(s.t.presta)})</span><input data-sy-part="presta" inputmode="decimal" value="${inp(s.presta)}" placeholder="0,00"></label>
+        </div>
+        ${s.prix != null ? `<div class="sy-quick"><button class="btn" data-sy-all="presta">Tout en prestation</button><button class="btn" data-sy-all="vente">Tout en revente</button>${s.achats && s.prix > s.achats ? `<button class="btn" data-sy-all="achats">Achats en revente, le reste en prestation</button>` : ""}</div>` : ""}
+        ${s.reparti && s.ecart ? `<p class="sy-warn">${s.ecart > 0 ? `Il reste ${money(s.ecart)} non répartis` : `La répartition dépasse le prix vendu de ${money(-s.ecart)}`}.</p>` : ""}
+      </div>
+
+      <div class="dv-card sy-card sy-res">
+        <h3>5. Bénéfice net</h3>
+        <div class="sy-kv"><span>Prix vendu HT (chiffre d'affaires)</span><b>${money(s.prix)}</b></div>
+        <div class="sy-kv"><span>− Charges sociales revente (${pct(s.t.vente)} de ${money(s.vente || 0)})</span><b>${s.reparti ? "− " + money(s.cv) : "?"}</b></div>
+        <div class="sy-kv"><span>− Charges sociales prestation (${pct(s.t.presta)} de ${money(s.presta || 0)})</span><b>${s.reparti ? "− " + money(s.cp) : "?"}</b></div>
+        <div class="sy-kv sub"><span>Reste après charges sociales</span><b>${s.apres != null ? money(s.apres) : "?"}</b></div>
+        <div class="sy-kv"><span>− Factures et tickets (HT)</span><b>− ${money(s.achats)}</b></div>
+        ${s.autres.length ? `<div class="sy-kv"><span>− Autres personnes (${s.autres.map(x => esc(x.nom)).join(", ")})</span><b>− ${money(s.coutAutres)}</b></div>` : ""}
+        ${s.manque.length ? `<p class="sy-warn">Tarif manquant pour ${s.manque.map(x => esc(x.nom)).join(", ")} : compté 0 € pour l'instant.</p>` : ""}
+        <div class="sy-net ${s.net == null ? "" : s.net < 0 ? "neg" : "pos"}"><span>Bénéfice net</span><b>${s.net != null ? money(s.net) : s.prix == null ? "Indiquez le prix vendu" : "Répartissez revente / prestation"}</b></div>
+        ${s.net != null && s.marge != null ? `<p class="sy-note">Soit ${String(s.marge).replace(".", ",")} % du prix vendu.</p>` : ""}
+        ${s.net != null && s.rsg ? `<div class="sy-rsg"><span>Ce que gagne RSG sur ce chantier</span>
+          <div><b>${money(s.rsgJour)}</b><small>par jour (${j(s.rsg.j)})</small></div>
+          <div><b>${money(s.rsgHeure)}</b><small>par heure (${h(s.rsg.h)})</small></div></div>` : ""}
+      </div>`;
+    },
+
+    // voyant d'encaissement : c'est la date d'encaissement qui range le chantier dans la Synthèse annuelle
+    voyant(s) {
+      return `<div class="sy-enc ${s.enc ? "ok" : "no"}">
+        <button class="sy-encbtn" data-sy-enc="${esc(s.nom)}" aria-pressed="${s.enc}"><i class="sy-dot ${s.enc ? "ok" : "no"}"></i>${s.enc ? "Encaissé" : "Non encaissé"}<small>${s.enc ? "toucher si ce n'est pas encore encaissé" : "toucher quand c'est encaissé"}</small></button>
+        ${s.enc ? `<label>le <input type="date" data-sy-encle="${esc(s.nom)}" value="${esc(s.encLe || "")}"></label>` : ""}
+      </div>`;
+    },
+    async toggleEnc(nom, tab) {
+      const s = stats(nom);
+      if (await saveConf(nom, s.enc ? { encaisse: false } : { encaisse: true, encaisseLe: s.c.encaisseLe || isoToday() }))
+        toast(s.enc ? `${nom} : non encaissé` : `${nom} : encaissé aujourd'hui (date modifiable)`);
+      tab.render(true);
+    },
+
+    /* ----------------------------- PDF ----------------------------- */
+    sheet(nom) {
+      const s = stats(nom), T = s.temps, L = window.RSG_LOGO_DEVIS || "logo-devis.png", today = new Date().toLocaleDateString("fr-FR");
+      const row = (a, b, cls = "") => `<tr class="${cls}"><td>${a}</td><td class="b">${b}</td></tr>`;
+      return `<div class="pt pt-pdf"><div class="pt-sheet pt-msheet sy-sheet" style="width:794px">
+        <div class="pt-title"><img src="${L}" alt="RSG"><div><b>SYNTHÈSE CHANTIER</b><span>${esc(s.nom)}${T.first ? ` · du ${fr(T.first)} au ${fr(T.last)}` : ""}</span></div></div>
+        <p class="sy-pdfenc ${s.enc ? "ok" : ""}">${s.enc ? `Encaissé${s.encLe ? " le " + fr(s.encLe) : ""}` : "Non encaissé"}</p>
+        <h2>1. Prix vendu</h2>
+        <table class="pt-sum sy-t2"><tbody>
+          ${s.dv ? row(`Devis n° ${esc(s.dv.numero)} – ${esc(tr(s.dv.client?.nom))}${tr(s.dv.client?.ref) ? " – " + esc(tr(s.dv.client.ref)) : ""}`, money(s.devisHT) + " HT") : ""}
+          ${s.avs.length ? row(`Avenant${s.avs.length > 1 ? "s" : ""} (${s.avs.length})`, (s.avHT < 0 ? "− " : "+ ") + money(Math.abs(s.avHT)) + " HT") : ""}
+          ${row(`<b>Prix vendu HT</b>${s.manuel ? " (saisi à la main)" : ""}`, money(s.prix))}
+          ${s.dv ? row("Facturé / encaissé", `${money(s.facture)} / ${money(s.encaisse)} HT`) : ""}
+        </tbody></table>
+        <h2>2. Temps passé : ${j(T.nbJours)}, ${h(T.total)}, ${T.pers.length} personne${T.pers.length > 1 ? "s" : ""}</h2>
+        <table class="pt-sum sy-t5"><thead><tr><th>Personne</th><th>Jours</th><th>Heures</th><th>Tarif</th><th>Coût</th></tr></thead><tbody>
+          ${s.pers.length ? s.pers.map(p => `<tr><td>${esc(p.nom)}</td><td>${p.j}</td><td>${p.h}</td>
+            <td>${p.rsg ? "—" : p.v == null ? "?" : p.mode === "forfait" ? "Forfait" : money(p.v) + (p.mode === "jour" ? " / jour" : " / h")}</td>
+            <td class="b">${p.rsg ? "gain ci-dessous" : money(p.cout)}</td></tr>`).join("") : `<tr><td colspan="5" class="empty">Aucune heure pointée.</td></tr>`}
+        </tbody></table>
+        <h2>3. Factures et tickets</h2>
+        <table class="pt-sum sy-t4"><thead><tr><th>Date · fournisseur</th><th>TVA</th><th>TTC</th><th>HT</th></tr></thead><tbody>
+          ${s.achatsL.length ? s.achatsL.map(p => `<tr><td>${esc(fr(p.date))} · ${esc(p.fournisseur || "—")}</td><td>${String(Math.round((p.tvaTaux ?? 0.2) * 1000) / 10).replace(".", ",")} %</td><td>${money(p.ttc)}</td><td class="b">${money(s.HT(p))}</td></tr>`).join("")
+            + `<tr><td><b>Total</b></td><td></td><td class="b">${money(s.achatsTTC)}</td><td class="b">${money(s.achats)}</td></tr>` : `<tr><td colspan="4" class="empty">Aucune facture ni ticket.</td></tr>`}
+        </tbody></table>
+        <h2>4. Bénéfice net</h2>
+        <table class="pt-sum sy-t2"><tbody>
+          ${row("Prix vendu HT (chiffre d'affaires)", money(s.prix))}
+          ${row(`− Charges sociales revente (${pct(s.t.vente)} de ${money(s.vente || 0)})`, s.reparti ? "− " + money(s.cv) : "?")}
+          ${row(`− Charges sociales prestation (${pct(s.t.presta)} de ${money(s.presta || 0)})`, s.reparti ? "− " + money(s.cp) : "?")}
+          ${row("<b>Reste après charges sociales</b>", s.apres != null ? money(s.apres) : "?")}
+          ${row("− Factures et tickets (HT)", "− " + money(s.achats))}
+          ${s.autres.length ? row(`− Autres personnes (${s.autres.map(x => esc(x.nom)).join(", ")})`, "− " + money(s.coutAutres)) : ""}
+        </tbody></table>
+        <div class="pt-total sy-tot"><span>Bénéfice net${s.marge != null ? ` · ${String(s.marge).replace(".", ",")} % du prix vendu` : ""}</span><b>${s.net != null ? money(s.net) : "à compléter"}</b></div>
+        ${s.net != null && s.rsg ? `<div class="sy-pdfrsg">Ce que gagne RSG : <b>${money(s.rsgJour)} par jour</b> (${j(s.rsg.j)}) · <b>${money(s.rsgHeure)} par heure</b> (${h(s.rsg.h)})</div>` : ""}
+        <p class="sy-pdffoot">Édité le ${today} · RSG – Réalisations Soudures Générales</p>
+      </div></div>`;
+    },
+    pdfName: nom => `Synthèse chantier ${String(nom).replace(/[\\/:*?"<>|]+/g, "-")} RSG.pdf`,
+    async pdf(nom, btn) {
+      if (btn) { btn.disabled = true; btn.textContent = "Création du PDF…"; }
+      try { await window.devisKit.savePDF({}, { html: this.sheet(nom), name: this.pdfName(nom), title: `Synthèse chantier ${nom}` }); }
+      catch (e) { toast(e.message || "PDF impossible."); }
+      finally { if (btn) { btn.disabled = false; btn.textContent = "Enregistrer en PDF"; } }
+    },
+    // même envoi que le Pointage : téléphone → PDF joint directement au mail ; PC → PDF dans Téléchargements + Gmail
+    mail(nom) {
+      const P = window.pointageTab; if (!P?.pdfMail) return this.pdf(nom);
+      return P.pdfMail({ html: this.sheet(nom), name: this.pdfName(nom), title: `Synthèse chantier ${nom}`,
+        what: `de la synthèse du chantier ${nom}`, texts: { subject: `Synthèse chantier ${nom} – RSG` } });
+    },
+    // Sauvegarde (Réglages) : une synthèse par chantier qui a un prix vendu
+    exportJobs(p) {
+      return chantiers().filter(n => { const d = lastDate(n); return stats(n).prix != null && (!p || (d >= p.from && d <= p.to)); })
+        .map(n => ({ path: "Comptabilité/Synthèses chantiers/" + this.pdfName(n), make: () => window.devisKit.makePDF({}, { html: this.sheet(n), title: `Synthèse chantier ${n}` }) }));
+    },
+
+    /* ----------------------------- événements ----------------------------- */
+    onClick(e, tab) {
+      const t = e.target;
+      const mn = t.closest("[data-sy-mnav]"); if (mn) { this.ym = addMonths(this.ym, +mn.dataset.syMnav); this.open = mobile() ? null : this.open; return tab.render(); }
+      const sc = t.closest("[data-sy-scope]"); if (sc) { this.scope = sc.dataset.syScope; return tab.render(); }
+      const op = t.closest("[data-sy-open]"); if (op) { this.open = op.dataset.syOpen; if (mobile()) window.scrollTo(0, 0); return tab.render(); }
+      if (t.closest("[data-sy-back]")) { this.open = null; return tab.render(); }
+      const pb = t.closest("[data-sy-pdf]"); if (pb) return this.pdf(this.open, pb);
+      if (t.closest("[data-sy-mail]")) return this.mail(this.open);
+      const en = t.closest("[data-sy-enc]"); if (en) return this.toggleEnc(en.dataset.syEnc, tab);
+      if (t.closest("[data-sy-prixauto]")) return saveConf(this.open, { prix: null }).then(() => tab.render(true));
+      const cm = t.closest("[data-sy-cmode]");
+      if (cm) return this.setCout(cm.dataset.p, { mode: cm.dataset.syCmode }, tab);
+      const all = t.closest("[data-sy-all]");
+      if (all) {
+        const s = stats(this.open); if (s.prix == null) return;
+        const p = all.dataset.syAll === "presta" ? { vente: 0, presta: s.prix } : all.dataset.syAll === "vente" ? { vente: s.prix, presta: 0 }
+          : { vente: s.achats, presta: r2(s.prix - s.achats) };
+        return saveConf(this.open, p).then(() => tab.render(true));
+      }
+    },
+    async onChange(e, tab) {
+      const t = e.target;
+      if (t.matches("[data-sy-devis]")) { await saveConf(this.open, { devisId: t.value || "" }); return tab.render(true); }
+      if (t.matches("[data-sy-prix]")) { const v = num(t.value), s = stats(this.open); await saveConf(this.open, { prix: v != null && v === s.calcPrix ? null : v }); return tab.render(true); }
+      if (t.matches("[data-sy-part]")) {
+        const s = stats(this.open), k = t.dataset.syPart, o = k === "vente" ? "presta" : "vente", v = num(t.value);
+        const p = { [k]: v };
+        if (v != null && s.prix != null) p[o] = r2(Math.max(0, s.prix - v));     // l'autre part s'ajuste toute seule : total = prix vendu
+        await saveConf(this.open, p); return tab.render(true);
+      }
+      if (t.matches("[data-sy-encle]")) { if (t.value) await saveConf(t.dataset.syEncle, { encaisseLe: t.value }); return tab.render(true); }
+      if (t.matches("[data-sy-cval]")) return this.setCout(t.dataset.p, { v: num(t.value) }, tab);
+      if (t.matches("[data-sy-taux]")) {
+        const v = num(t.value); if (v == null || v < 0 || v > 100) { toast("Taux invalide."); return tab.render(true); }
+        if (!canEdit()) return;
+        try {
+          const cur = taux(), p = { ...cur, [t.dataset.syTaux]: v };
+          if (store.get(COL, TAUX_ID)) await store.patch(COL, TAUX_ID, p); else await store.create(COL, p, TAUX_ID);
+          toast("Taux enregistré");
+        } catch (x) { toast(frError(x)); }
+        return tab.render(true);
+      }
+    },
+    // tarif d'une personne sur ce chantier ; le dernier tarif par jour / par heure est retenu pour les chantiers suivants
+    async setCout(k, patch, tab) {
+      const s = stats(this.open), p = s.pers.find(x => x.k === k); if (!p) return;
+      const cur = { mode: p.mode, v: p.v }, nv = { ...cur, ...patch };
+      if (patch.mode && patch.mode !== cur.mode) nv.v = patch.mode === "forfait" ? null : (store.get(COL, TARIFS_ID)?.[k]?.mode === patch.mode ? store.get(COL, TARIFS_ID)[k].v : null);
+      const couts = { ...(s.c.couts || {}), [k]: nv };
+      if (!(await saveConf(this.open, { couts }))) return;
+      if (nv.mode !== "forfait" && nv.v != null) {
+        try { const all = { ...(store.get(COL, TARIFS_ID) || {}) }; delete all.id; all[k] = { mode: nv.mode, v: nv.v };
+          if (store.get(COL, TARIFS_ID)) await store.patch(COL, TARIFS_ID, { [k]: all[k] }); else await store.create(COL, all, TARIFS_ID); } catch {}
+      }
+      tab.render(true);
+    },
+    onKey(e) { if (e.key === "Enter" && e.target.matches("#main .sy input")) e.target.blur(); },
+  };
+
+  Object.assign(S, { stats, chantiers, taux, saveConf, money, r2, fr, h, j, pct, frMonth, isoToday, mobile });
+  window.comptaSynthese = S;
+})();
