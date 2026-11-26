@@ -201,3 +201,13 @@
 .pt-chlist .pt-sum th{width:14%}.pt-chlist .pt-sum th:first-child{width:38%}.pt-chlist .pt-sum th:last-child{width:20%}
 .pt-chlist td.per{font-size:12px;color:#6b6b6b}
 .pt-chone{grid-template-columns:minmax(0,820px)}
+
+/* Recopier une heure sur plusieurs heures : petit carré rouge à tirer (PC) */
+.pt-grid tbody td.t{position:relative}
+.pt-fh{display:none;position:absolute;right:-5px;bottom:-5px;width:10px;height:10px;background:#c00000;border:2px solid #fff;box-shadow:0 0 0 1px #c00000;cursor:ns-resize;z-index:3;touch-action:none}
+.pt-grid tbody td.on.c:focus-within + td.t .pt-fh,.pt-grid tbody td.on.t:focus-within .pt-fh,
+.pt-grid tbody td.on.c:hover + td.t .pt-fh,.pt-grid tbody td.on.t:hover .pt-fh{display:block}
+.pt-grid tbody td.fill{background:#ffd9d9!important;box-shadow:inset 0 0 0 1px #c00000}
+body.pt-filling,body.pt-filling *{cursor:ns-resize!important;user-select:none}
+.pt-fhk{display:inline-block;width:9px;height:9px;background:#c00000;vertical-align:0;margin:0 2px}
+.pt-pdf .pt-fh{display:none!important}

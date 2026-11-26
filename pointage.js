@@ -326,6 +326,34 @@
         }
         this.fillDetail();
       });
+      // Recopier une heure sur plusieurs heures : tirer le petit carré rouge (comme dans Excel)
+      el.addEventListener("pointerdown", e => {
+        const fh = e.target.closest(".pt-fh"); if (current !== this || !fh) return;
+        e.preventDefault();                                            // la case garde le curseur
+        const s = +fh.dataset.fill, h0 = +fh.dataset.fh, src = this.doc(this.date, s).h?.[h0];
+        if (!filled(src) || !canEdit()) return;
+        const cells = h => el.querySelectorAll(`.pt-grid input[data-s="${s}"][data-h="${h}"]`);
+        let h1 = h0;
+        const mark = on => { const [a, b] = h0 < h1 ? [h0, h1] : [h1, h0]; for (let h = a; h <= b; h++) cells(h).forEach(x => x.closest("td").classList.toggle("fill", on)); };
+        const move = ev => {
+          if (ev.clientY > innerHeight - 50) scrollBy(0, 14); else if (ev.clientY < 60) scrollBy(0, -14);
+          const tr = document.elementFromPoint(ev.clientX, Math.min(innerHeight - 2, Math.max(2, ev.clientY)))?.closest(".pt-grid tbody tr");
+          const inp = tr?.querySelector("input[data-h]"); if (!inp) return;
+          mark(false); h1 = +inp.dataset.h; mark(true);
+        };
+        const up = () => {
+          removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
+          mark(false); document.body.classList.remove("pt-filling");
+          if (h1 === h0) return;
+          const [a, b] = h0 < h1 ? [h0, h1] : [h1, h0];
+          const ok = this.edit(this.date, s, d => { for (let h = a; h <= b; h++) if (h !== h0) d.h[h] = { ...src }; });
+          if (!ok) return;
+          this.fillGrid(true); this.fillDetail();
+          toast(`Recopié de ${pad(a)}h à ${pad(b + 1)}h${src.c ? " : " + src.c : ""}`);
+        };
+        document.body.classList.add("pt-filling"); mark(true);
+        addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
+      });
       el.addEventListener("keydown", e => {
         const i = e.target; if (current !== this || !i.matches(".pt-grid tbody input")) return;
         const go = dh => { const n = el.querySelector(`.pt-grid input[data-s="${i.dataset.s}"][data-k="${i.dataset.k}"][data-h="${+i.dataset.h + dh}"]`); if (n) { n.focus(); n.select(); } };
@@ -366,7 +394,7 @@
             <button class="btn" data-nav="1" aria-label="Jour suivant">›</button>
             <button class="btn" data-today ${rel === "Aujourd'hui" ? "disabled" : ""}>Aujourd'hui</button>
             <button class="btn primary" data-mail="jour">Envoyer en PDF par mail</button>
-            <span class="pt-hint">Cases jaunes à remplir · <kbd>Entrée</kbd> case du dessous · <kbd>Ctrl</kbd>+<kbd>D</kbd> recopier la case du dessus</span>
+            <span class="pt-hint">Cases jaunes à remplir · tirez le petit carré rouge <b class="pt-fhk"></b> d'une heure remplie pour la recopier sur plusieurs heures · <kbd>Entrée</kbd> case du dessous · <kbd>Ctrl</kbd>+<kbd>D</kbd> recopier la case du dessus</span>
           </div>
           <div class="pt-sheet">
             <div class="pt-title">
@@ -383,7 +411,7 @@
                 <tr>${"<th>Chantier</th><th>Travail effectué</th>".repeat(NB)}</tr>
               </thead>
               <tbody>${HOURS.map(h => `<tr class="${h < 6 || h > 20 ? "night" : ""}"><th>${hr(h)}</th>${[0, 1, 2, 3].map(s =>
-                `<td class="c"><input data-s="${s}" data-h="${h}" data-k="c" list="ptCh" autocomplete="off" aria-label="Chantier ${hr(h)}"></td><td class="t"><input data-s="${s}" data-h="${h}" data-k="t" list="ptTr" autocomplete="off" aria-label="Travail ${hr(h)}"></td>`).join("")}</tr>`).join("")}
+                `<td class="c"><input data-s="${s}" data-h="${h}" data-k="c" list="ptCh" autocomplete="off" aria-label="Chantier ${hr(h)}"></td><td class="t"><input data-s="${s}" data-h="${h}" data-k="t" list="ptTr" autocomplete="off" aria-label="Travail ${hr(h)}"><span class="pt-fh" data-fill="${s}" data-fh="${h}" title="Tirer vers le bas (ou le haut) pour recopier sur plusieurs heures"></span></td>`).join("")}</tr>`).join("")}
               </tbody>
             </table>
             <table class="pt-det" id="ptDet"></table>
