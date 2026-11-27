@@ -24,7 +24,15 @@
   const clone = o => JSON.parse(JSON.stringify(o));
   const tr = s => String(s ?? "").trim();
   const key = s => norm(tr(s));
-  const filled = e => !!(e && (tr(e.c) || tr(e.t)));
+  const filled = e => !!(e && (tr(e.c) || tr(e.t) || tr(e.cl)));
+  /* ---------- client ↔ devis : relier une heure pointée à un devis ---------- */
+  const devisOf = cl => !tr(cl) ? [] : store.list("devis").filter(d => d.statut !== "refuse" && key(d.client?.nom) === key(cl))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const chLabel = d => tr(d.client?.ref) || d.numero || "Devis";
+  const matchDevis = (cl, c) => !tr(c) ? null : devisOf(cl).find(d => key(chLabel(d)) === key(c) || key(d.numero) === key(c)) || null;
+  const devisTravaux = id => { const d = id && store.get("devis", id); if (!d) return [];
+    const m = new Map(); for (const l of d.lignes || []) { const t = tr(String(l.d || "").split("\n")[0]); if (t && !m.has(key(t))) m.set(key(t), t); } return [...m.values()].slice(0, 12); };
+  const linkOf = e => { const dv = matchDevis(e.cl, e.c); if (dv) e.d = dv.id; else delete e.d; return e; };
   const H = n => (n ? n + " h" : "–");
   const jours = n => n + " j";
   const joursL = n => n + (n > 1 ? " jours" : " jour");
@@ -203,20 +211,25 @@
 
     known() {
       const docs = this.all().sort((a, b) => String(b.date).localeCompare(String(a.date)));
-      const pe = new Map(), ch = new Map(), trv = new Map(), allT = new Map();
+      const pe = new Map(), ch = new Map(), trv = new Map(), allT = new Map(), cls = new Map(), chCl = new Map();
       for (const d of docs) {
         const n = this.name(d);
         if (d.slot && n && !pe.has(key(n))) pe.set(key(n), n);
         for (const h of this.hoursOf(d)) {
-          const c = tr(d.h[h].c), t = tr(d.h[h].t);
+          const c = tr(d.h[h].c), t = tr(d.h[h].t), cl = tr(d.h[h].cl);
           if (c && !ch.has(key(c))) ch.set(key(c), c);
+          if (cl) { if (!cls.has(key(cl))) cls.set(key(cl), cl); if (c) { const m = chCl.get(key(cl)) || new Map(); if (!m.has(key(c))) m.set(key(c), c); chCl.set(key(cl), m); } }
           if (t) {
             if (!allT.has(key(t))) allT.set(key(t), t);
             const m = trv.get(key(c)) || new Map(); if (!m.has(key(t))) m.set(key(t), t); trv.set(key(c), m);
           }
         }
       }
-      return { pers: [...pe.values()], ch: [...ch.values()], trv: c => [...(trv.get(key(c))?.values() || [])], allT: [...allT.values()] };
+      // clients : ceux déjà pointés (les plus récents d'abord), puis le répertoire des clients et les clients des devis
+      const more = [...store.list("clients").map(c => tr(c.nom)), ...store.list("devis").map(d => tr(d.client?.nom))].filter(Boolean).sort((a, b) => a.localeCompare(b, "fr"));
+      for (const n of more) if (!cls.has(key(n))) cls.set(key(n), n);
+      return { pers: [...pe.values()], ch: [...ch.values()], trv: c => [...(trv.get(key(c))?.values() || [])], allT: [...allT.values()],
+        cls: [...cls.values()], chOf: cl => [...(chCl.get(key(cl))?.values() || [])] };
     },
 
     /* ---------- enregistrement (une écriture regroupée par personne et par jour) ---------- */
@@ -280,7 +293,7 @@
           <span class="pt-st" id="ptSt"><i></i><span>save</span></span>
         </div>
         <div id="ptBody"></div>
-        <datalist id="ptCh"></datalist><datalist id="ptTr"></datalist><datalist id="ptPers"></datalist>
+        <datalist id="ptCl"></datalist><datalist id="ptCh"></datalist><datalist id="ptTr"></datalist><datalist id="ptPers"></datalist>
       </div>`;
       const el = this.el;
       el.querySelector(".pt-seg").onclick = e => {
@@ -317,14 +330,24 @@
         const s = +i.dataset.s, v = i.value;
         const ok = this.edit(this.date, s, d => {
           if (i.dataset.k === "nom") d.nom = v;
-          else { const h = +i.dataset.h; d.h[h] = { ...(d.h[h] || {}), [i.dataset.k]: v }; }
+          else { const h = +i.dataset.h; d.h[h] = linkOf({ ...(d.h[h] || {}), [i.dataset.k]: v }); }
         });
         if (!ok) { this.fillGrid(true); return; }
         if (i.dataset.h != null) {
           const e1 = this.doc(this.date, s).h[i.dataset.h];
           el.querySelectorAll(`.pt-grid input[data-s="${s}"][data-h="${i.dataset.h}"]`).forEach(x => x.closest("td").classList.toggle("on", filled(e1)));
+          this.markLink(s, +i.dataset.h, e1);
         }
         this.fillDetail();
+      });
+      el.addEventListener("focusin", e => { if (current === this && e.target.matches(".pt-grid tbody input")) this.suggestFor(e.target); });
+      el.addEventListener("change", e => {
+        const i = e.target; if (current !== this || !i.matches('.pt-grid tbody input[data-k="cl"]')) return;
+        const s = +i.dataset.s, h = +i.dataset.h, e0 = this.doc(this.date, s).h?.[h] || {}, dvs = devisOf(e0.cl);
+        if (dvs.length === 1 && !tr(e0.c)) {                     // le client n'a qu'un devis : son chantier est proposé directement
+          this.edit(this.date, s, d => { d.h[h] = linkOf({ ...(d.h[h] || {}), c: chLabel(dvs[0]) }); });
+          this.fillGrid(); this.fillDetail(); toast(`Relié au devis ${dvs[0].numero} : ${chLabel(dvs[0])}`);
+        }
       });
       // Recopier une heure sur plusieurs heures : tirer le petit carré rouge (comme dans Excel)
       el.addEventListener("pointerdown", e => {
@@ -372,8 +395,10 @@
       const k = this.known();
       const opts = a => a.slice(0, 60).map(v => `<option value="${esc(v)}"></option>`).join("");
       this.el.querySelector("#ptCh").innerHTML = opts(k.ch);
+      this.el.querySelector("#ptCl").innerHTML = opts(k.cls);
       this.el.querySelector("#ptTr").innerHTML = opts(k.allT);
       this.el.querySelector("#ptPers").innerHTML = opts(k.pers);
+      const act = document.activeElement; if (act && this.el.contains(act) && act.matches(".pt-grid tbody input")) this.suggestFor(act);
       this.status();
 
       if (this.view === "mois") { this.built = ""; body.innerHTML = this.monthPc(); return; }
@@ -402,16 +427,16 @@
               <div><b>POINTAGE JOURNALIER</b><span>${frLong(this.date)}${rel ? ` · ${rel}` : ""}</span></div>
             </div>
             <table class="pt-grid">
-              <colgroup><col class="hcol">${"<col class=\"cc\"><col class=\"tc\">".repeat(NB)}</colgroup>
+              <colgroup><col class="hcol">${"<col class=\"kc\"><col class=\"cc\"><col class=\"tc\">".repeat(NB)}</colgroup>
               <thead>
                 <tr><th rowspan="2" class="hcell">Heure</th>
-                  <th colspan="2" class="p0">RSG</th>
-                  ${[1, 2, 3].map(s => `<th colspan="2" class="pn"><input data-s="${s}" data-k="nom" list="ptPers" placeholder="Nom de la personne ${s + 1}" aria-label="Nom de la personne ${s + 1}" autocomplete="off"></th>`).join("")}
+                  <th colspan="3" class="p0">RSG</th>
+                  ${[1, 2, 3].map(s => `<th colspan="3" class="pn"><input data-s="${s}" data-k="nom" list="ptPers" placeholder="Nom de la personne ${s + 1}" aria-label="Nom de la personne ${s + 1}" autocomplete="off"></th>`).join("")}
                 </tr>
-                <tr>${"<th>Chantier</th><th>Travail effectué</th>".repeat(NB)}</tr>
+                <tr>${"<th class=\"kh\">Client</th><th>Chantier</th><th>Travail effectué</th>".repeat(NB)}</tr>
               </thead>
               <tbody>${HOURS.map(h => `<tr class="${h < 6 || h > 20 ? "night" : ""}"><th>${hr(h)}</th>${[0, 1, 2, 3].map(s =>
-                `<td class="c"><input data-s="${s}" data-h="${h}" data-k="c" list="ptCh" autocomplete="off" aria-label="Chantier ${hr(h)}"></td><td class="t"><input data-s="${s}" data-h="${h}" data-k="t" list="ptTr" autocomplete="off" aria-label="Travail ${hr(h)}"><span class="pt-fh" data-fill="${s}" data-fh="${h}" title="Tirer vers le bas (ou le haut) pour recopier sur plusieurs heures"></span></td>`).join("")}</tr>`).join("")}
+                `<td class="k"><input data-s="${s}" data-h="${h}" data-k="cl" list="ptCl" autocomplete="off" aria-label="Client ${hr(h)}"></td><td class="c"><input data-s="${s}" data-h="${h}" data-k="c" list="ptCh" autocomplete="off" aria-label="Chantier ${hr(h)}"></td><td class="t"><input data-s="${s}" data-h="${h}" data-k="t" list="ptTr" autocomplete="off" aria-label="Travail ${hr(h)}"><span class="pt-fh" data-fill="${s}" data-fh="${h}" title="Tirer vers le bas (ou le haut) pour recopier sur plusieurs heures"></span></td>`).join("")}</tr>`).join("")}
               </tbody>
             </table>
             <table class="pt-det" id="ptDet"></table>
@@ -427,7 +452,21 @@
         const v = i.dataset.k === "nom" ? (d.nom || "") : (d.h?.[i.dataset.h]?.[i.dataset.k] || "");
         if ((i !== act || force) && i.value !== v) i.value = v;
         if (i.dataset.k !== "nom") i.closest("td").classList.toggle("on", filled(d.h?.[i.dataset.h]));
+        if (i.dataset.k === "c") this.markLink(+i.dataset.s, +i.dataset.h, d.h?.[i.dataset.h]);
       });
+    },
+    // pastille verte sur la case chantier quand l'heure est reliée à un devis
+    markLink(s, h, e) {
+      const i = this.el.querySelector(`.pt-grid input[data-s="${s}"][data-h="${h}"][data-k="c"]`); if (!i) return;
+      const dv = e?.d && store.get("devis", e.d), td = i.closest("td");
+      td.classList.toggle("lk", !!dv); td.title = dv ? `Relié au devis ${dv.numero}` : "";
+    },
+    // listes proposées selon la ligne : chantiers des devis du client, travaux du devis
+    suggestFor(i) {
+      const k = this.known(), s = i.dataset.s, h = i.dataset.h, e = this.doc(this.date, +s).h?.[h] || {};
+      const opts = a => [...new Map(a.filter(Boolean).map(v => [key(v), v])).values()].slice(0, 60).map(v => `<option value="${esc(v)}"></option>`).join("");
+      if (i.dataset.k === "c") this.el.querySelector("#ptCh").innerHTML = opts([...devisOf(e.cl).map(chLabel), ...k.chOf(e.cl), ...k.ch]);
+      if (i.dataset.k === "t") this.el.querySelector("#ptTr").innerHTML = opts([...devisTravaux(e.d), ...k.trv(e.c), ...k.allT]);
     },
     fillDetail() {
       const t = this.el.querySelector("#ptDet"); if (!t) return;
@@ -468,12 +507,12 @@
       return `<div class="pt pt-pdf"><div class="pt-sheet" style="width:1120px">
         <div class="pt-title"><img src="${LOGO()}" alt="RSG"><div><b>POINTAGE JOURNALIER</b><span>${frLong(date)}</span></div></div>
         <table class="pt-grid">
-          <colgroup><col class="hcol">${"<col class=\"cc\"><col class=\"tc\">".repeat(NB)}</colgroup>
-          <thead><tr><th rowspan="2" class="hcell">Heure</th><th colspan="2" class="p0">RSG</th>
-            ${[1, 2, 3].map(s => `<th colspan="2" class="pn">${esc(this.name(docs[s]) || "")}</th>`).join("")}</tr>
-            <tr>${"<th>Chantier</th><th>Travail effectué</th>".repeat(NB)}</tr></thead>
+          <colgroup><col class="hcol">${"<col class=\"kc\"><col class=\"cc\"><col class=\"tc\">".repeat(NB)}</colgroup>
+          <thead><tr><th rowspan="2" class="hcell">Heure</th><th colspan="3" class="p0">RSG</th>
+            ${[1, 2, 3].map(s => `<th colspan="3" class="pn">${esc(this.name(docs[s]) || "")}</th>`).join("")}</tr>
+            <tr>${"<th class=\"kh\">Client</th><th>Chantier</th><th>Travail effectué</th>".repeat(NB)}</tr></thead>
           <tbody>${HOURS.map(h => `<tr class="${h < 6 || h > 20 ? "night" : ""}"><th>${hr(h)}</th>${docs.map(d => { const e = d.h?.[h], on = filled(e) ? " on" : "";
-            return `<td class="c${on}">${esc(tr(e?.c))}</td><td class="t${on}">${esc(tr(e?.t))}</td>`; }).join("")}</tr>`).join("")}</tbody>
+            return `<td class="k${on}">${esc(tr(e?.cl))}</td><td class="c${on}">${esc(tr(e?.c))}</td><td class="t${on}">${esc(tr(e?.t))}</td>`; }).join("")}</tr>`).join("")}</tbody>
         </table>
         <table class="pt-det">${this.detailInner(date)}</table>
         <div class="pt-sign">Signature :</div>
@@ -623,9 +662,9 @@
     blocks(d) {
       const out = []; let cur = null;
       for (const h of this.hoursOf(d)) {
-        const e = d.h[h], sig = key(e.c) + "|" + key(e.t);
+        const e = d.h[h], sig = key(e.cl) + "|" + key(e.c) + "|" + key(e.t);
         if (cur && cur.sig === sig && cur.to === h) { cur.to = h + 1; cur.hours.push(h); }
-        else { cur = { sig, from: h, to: h + 1, c: tr(e.c), t: tr(e.t), hours: [h] }; out.push(cur); }
+        else { cur = { sig, from: h, to: h + 1, cl: tr(e.cl), c: tr(e.c), t: tr(e.t), d: e.d || null, hours: [h] }; out.push(cur); }
       }
       return out;
     },
@@ -637,7 +676,7 @@
           <div class="pt-ph"><span class="av${s ? "" : " rsg"}">${s ? esc(initials(this.label(d))) : "RSG"}</span><b>${esc(this.label(d))}</b><em>${per[s]} h</em></div>
           ${bl.map(b => `<div class="pt-blkrow"><button class="pt-blk" data-blk="${s}|${b.hours.join(",")}">
             <span class="hrs">${pad(b.from)}h – ${pad(b.to)}h</span>
-            <span class="what"><b>${esc(b.c || SANS)}</b>${b.t ? `<small>${esc(b.t)}</small>` : ""}</span>
+            <span class="what">${b.cl ? `<em class="pt-cl">${esc(b.cl)}${b.d ? ` <i class="pt-lk">devis</i>` : ""}</em>` : ""}<b>${esc(b.c || SANS)}</b>${b.t ? `<small>${esc(b.t)}</small>` : ""}</span>
             <i>${b.hours.length} h</i></button>
             <button class="pt-trash" data-del="${s}|${b.hours.join(",")}" aria-label="Supprimer ce pointage"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg><span>Supprimer ?</span></button></div>`).join("")}
         </div>`;
@@ -743,7 +782,7 @@
       if (b) {
         if (!canEdit()) return;
         const [s, hs] = b.dataset.blk.split("|"), hours = hs.split(",").map(Number), d = this.doc(this.date, +s), e0 = d.h[hours[0]];
-        return this.openWz({ date: this.date, nom: this.label(d), c: tr(e0.c), t: tr(e0.t), hours: new Set(hours), edit: { date: this.date, slot: +s, hours }, step: 3 });
+        return this.openWz({ date: this.date, nom: this.label(d), cl: tr(e0.cl), c: tr(e0.c), t: tr(e0.t), d: e0.d || null, hours: new Set(hours), edit: { date: this.date, slot: +s, hours }, step: 4 });
       }
     },
     changeM(e) {
@@ -759,14 +798,15 @@
       if (current !== this || !this.wz) return;
       const i = e.target;
       if (i.id === "wzNom") { this.wz.nom = i.value; this.el.querySelectorAll("[data-pers]").forEach(b => b.classList.toggle("on", key(b.dataset.pers) === key(i.value))); }
-      if (i.id === "wzC") { this.wz.c = i.value; this.el.querySelectorAll("[data-c]").forEach(b => b.classList.toggle("on", key(b.dataset.c) === key(i.value))); }
+      if (i.id === "wzCl") { this.wz.cl = i.value; this.el.querySelectorAll("[data-cl]").forEach(b => b.classList.toggle("on", key(b.dataset.cl) === key(i.value))); }
+      if (i.id === "wzC") { this.wz.c = i.value; this.wz.d = matchDevis(this.wz.cl, i.value)?.id || null; this.el.querySelectorAll("[data-c]").forEach(b => b.classList.toggle("on", key(b.dataset.c) === key(i.value))); }
       if (i.id === "wzT") { this.wz.t = i.value; this.el.querySelectorAll("[data-t]").forEach(b => b.classList.toggle("on", key(b.dataset.t) === key(i.value))); }
       this.navWz();
     },
 
     /* ---------- assistant : qui → chantier → travail → heures ---------- */
     openWz(w) {
-      this.wz = Object.assign({ step: 0, date: this.date, nom: "", c: "", t: "", hours: new Set(), edit: null }, w || {});
+      this.wz = Object.assign({ step: 0, date: this.date, nom: "", cl: "", c: "", d: null, t: "", hours: new Set(), edit: null }, w || {});
       this.renderWz(); window.scrollTo(0, 0);
     },
     slotFor(date, nom) {
@@ -787,7 +827,7 @@
     },
     renderWz() {
       const w = this.wz, k = this.known(), rel = relDay(w.date);
-      const steps = `<div class="dv-steps">${[0, 1, 2, 3].map(i => `<i class="${i <= w.step ? "on" : ""}"></i>`).join("")}</div>`;
+      const steps = `<div class="dv-steps">${[0, 1, 2, 3, 4].map(i => `<i class="${i <= w.step ? "on" : ""}"></i>`).join("")}</div>`;
       let h = "";
       if (w.step === 0) {
         const t = isoToday(), y = addDays(t, -1);
@@ -804,14 +844,23 @@
             return `<button data-pers="${esc(p)}" class="${key(p) === key(w.nom) ? "on" : ""}"><span class="av${key(p) === "rsg" ? " rsg" : ""}">${key(p) === "rsg" ? "RSG" : esc(initials(p))}</span><span><b>${esc(p)}</b><span>${n ? `Déjà ${n} h pointée${n > 1 ? "s" : ""} ${rel ? rel.toLowerCase() : "ce jour-là"}` : key(p) === "rsg" ? "Vous" : "Personne déjà pointée"}</span></span></button>`; }).join("")}</div>
           <div class="field"><label for="wzNom">Autre personne</label><input id="wzNom" placeholder="Prénom ou nom" autocomplete="off" value="${people.some(p => key(p) === key(w.nom)) ? "" : esc(w.nom)}"></div>`;
       } else if (w.step === 1) {
-        h = `<p class="dv-q">Sur quel chantier ?</p><p class="dv-sub">${esc(w.nom)} · ${esc(frShort(w.date))}</p>
-          <div class="field"><label for="wzC">Chantier</label><input id="wzC" placeholder="ex. Dupont, Atelier…" autocomplete="off" value="${esc(w.c)}"></div>
-          ${k.ch.length ? `<div class="pt-lbl">Chantiers récents</div><div class="dv-chips">${k.ch.slice(0, 10).map(c => `<button data-c="${esc(c)}" class="${key(c) === key(w.c) ? "on" : ""}">${esc(c)}</button>`).join("")}</div>` : ""}`;
+        const avec = k.cls.filter(c => devisOf(c).length);
+        h = `<p class="dv-q">Pour quel client ?</p><p class="dv-sub">${esc(w.nom)} · ${esc(frShort(w.date))} · facultatif (ex. travail à l'atelier)</p>
+          <div class="field"><label for="wzCl">Client</label><input id="wzCl" placeholder="Client enregistré ou nouveau client" autocomplete="off" list="wzClL" value="${esc(w.cl)}"><datalist id="wzClL">${k.cls.slice(0, 80).map(c => `<option value="${esc(c)}">`).join("")}</datalist></div>
+          ${k.cls.length ? `<div class="pt-lbl">Clients</div><div class="dv-chips">${[...new Set([...k.cls.slice(0, 6), ...avec.slice(0, 6)])].slice(0, 10).map(c => `<button data-cl="${esc(c)}" class="${key(c) === key(w.cl) ? "on" : ""}">${esc(c)}${devisOf(c).length ? ` <i class="pt-lk">devis</i>` : ""}</button>`).join("")}</div>` : ""}`;
       } else if (w.step === 2) {
-        const sug = (w.c ? k.trv(w.c) : []).slice(0, 8);
+        const dvs = devisOf(w.cl), mine = k.chOf(w.cl).filter(c => !dvs.some(d => key(chLabel(d)) === key(c)));
+        const others = k.ch.filter(c => !mine.some(x => key(x) === key(c)) && !dvs.some(d => key(chLabel(d)) === key(c))).slice(0, 8);
+        h = `<p class="dv-q">Sur quel chantier ?</p><p class="dv-sub">${esc(w.nom)} · ${esc(w.cl || "sans client")}</p>
+          <div class="field"><label for="wzC">Chantier</label><input id="wzC" placeholder="ex. Garde-corps terrasse, Atelier…" autocomplete="off" value="${esc(w.c)}"></div>
+          ${dvs.length ? `<div class="pt-lbl">Devis de ${esc(w.cl)}</div><div class="pt-dvl">${dvs.map(d => `<button data-cdv="${d.id}" class="${w.d === d.id ? "on" : ""}"><b>${esc(chLabel(d))}</b><span>Devis ${esc(d.numero)}${d.statut === "accepte" ? " · accepté" : ""}</span></button>`).join("")}</div>` : ""}
+          ${mine.length ? `<div class="pt-lbl">Chantiers déjà pointés pour ${esc(w.cl)}</div><div class="dv-chips">${mine.slice(0, 8).map(c => `<button data-c="${esc(c)}" class="${key(c) === key(w.c) ? "on" : ""}">${esc(c)}</button>`).join("")}</div>` : ""}
+          ${others.length ? `<div class="pt-lbl">Chantiers récents</div><div class="dv-chips">${others.map(c => `<button data-c="${esc(c)}" class="${key(c) === key(w.c) ? "on" : ""}">${esc(c)}</button>`).join("")}</div>` : ""}`;
+      } else if (w.step === 3) {
+        const sug = [...new Map([...devisTravaux(w.d), ...(w.c ? k.trv(w.c) : [])].map(v => [key(v), v])).values()].slice(0, 10);
         h = `<p class="dv-q">Qu'est-ce qui a été fait ?</p><p class="dv-sub">${esc(w.nom)} · ${esc(w.c || SANS)}</p>
           <div class="field"><label for="wzT">Travail effectué</label><textarea id="wzT" rows="3" placeholder="ex. Pose garde-corps">${esc(w.t)}</textarea></div>
-          ${sug.length ? `<div class="pt-lbl">Déjà fait sur ce chantier</div><div class="dv-chips">${sug.map(t => `<button data-t="${esc(t)}" class="${key(t) === key(w.t) ? "on" : ""}">${esc(t)}</button>`).join("")}</div>` : ""}`;
+          ${sug.length ? `<div class="pt-lbl">${w.d ? "Lignes du devis et travaux déjà faits" : "Déjà fait sur ce chantier"}</div><div class="dv-chips">${sug.map(t => `<button data-t="${esc(t)}" class="${key(t) === key(w.t) ? "on" : ""}">${esc(t)}</button>`).join("")}</div>` : ""}`;
       } else {
         const busy = this.busyHours();
         const pre = [["Matin", "8h – 12h", [8, 9, 10, 11]], ["Après-midi", "13h – 17h", [13, 14, 15, 16]], ["Journée", "8h – 12h + 13h – 17h", [8, 9, 10, 11, 13, 14, 15, 16]]];
@@ -832,9 +881,9 @@
     navWz() {
       const w = this.wz, sum = this.el.querySelector("#wzSum"), nx = this.el.querySelector("#wzNext"); if (!sum) return;
       const n = w.hours.size;
-      sum.innerHTML = w.step === 3 ? `${esc(w.nom)} · ${esc(this.ranges(w.hours) || "aucune heure")}<b>${n} h</b>` : `${esc(relDay(w.date) || frShort(w.date))}<b>${esc(w.nom || "—")}</b>`;
-      nx.textContent = w.step === 3 ? "Enregistrer" : "Suivant";
-      nx.disabled = (w.step === 0 && !tr(w.nom)) || (w.step === 3 && !n);
+      sum.innerHTML = w.step === 4 ? `${esc(w.nom)} · ${esc(this.ranges(w.hours) || "aucune heure")}<b>${n} h</b>` : `${esc(relDay(w.date) || frShort(w.date))}<b>${esc(w.nom || "—")}</b>`;
+      nx.textContent = w.step === 4 ? "Enregistrer" : "Suivant";
+      nx.disabled = (w.step === 0 && !tr(w.nom)) || (w.step === 4 && !n);
     },
     ranges(set) {
       const hs = [...set].sort((a, b) => a - b), out = [];
@@ -845,7 +894,9 @@
       const w = this.wz, t = e.target;
       const d = t.closest("[data-date]"); if (d) { w.date = d.dataset.date; return this.renderWz(); }
       const p = t.closest("[data-pers]"); if (p) { w.nom = p.dataset.pers; return this.next(); }
-      const c = t.closest("[data-c]"); if (c) { w.c = c.dataset.c; return this.next(); }
+      const cl = t.closest("[data-cl]"); if (cl) { w.cl = cl.dataset.cl; return this.next(); }
+      const cd = t.closest("[data-cdv]"); if (cd) { const dv = store.get("devis", cd.dataset.cdv); if (dv) { w.c = chLabel(dv); w.d = dv.id; } return this.next(); }
+      const c = t.closest("[data-c]"); if (c) { w.c = c.dataset.c; w.d = matchDevis(w.cl, w.c)?.id || null; return this.next(); }
       const tt = t.closest("[data-t]"); if (tt) { w.t = tt.dataset.t; return this.next(); }
       const pr = t.closest("[data-pre]"); if (pr) { w.hours = new Set(pr.dataset.pre.split(",").map(Number)); w.anchor = null; return this.renderWz(); }
       const hb = t.closest("[data-hour]");
@@ -878,9 +929,14 @@
         if (this.slotFor(w.date, w.nom) < 0 && !(w.edit && key(this.label(this.doc(w.edit.date, w.edit.slot))) === key(w.nom)))
           return toast("Déjà 4 personnes pointées ce jour-là (RSG + 3), comme sur la feuille de pointage.");
       }
-      if (w.step === 1) w.c = tr(w.c);
-      if (w.step === 2) { w.t = tr(w.t); if (!w.c && !w.t) return toast("Indiquez au moins le chantier ou le travail effectué."); }
-      if (w.step < 3) { w.step++; this.renderWz(); window.scrollTo(0, 0); return; }
+      if (w.step === 1) {
+        w.cl = tr(w.cl);
+        const dvs = devisOf(w.cl);                                  // un seul devis pour ce client : son chantier est présélectionné
+        if (dvs.length === 1 && !w.c) { w.c = chLabel(dvs[0]); w.d = dvs[0].id; }
+      }
+      if (w.step === 2) { w.c = tr(w.c); w.d = matchDevis(w.cl, w.c)?.id || null; }
+      if (w.step === 3) { w.t = tr(w.t); if (!w.c && !w.t && !w.cl) return toast("Indiquez au moins le client, le chantier ou le travail effectué."); }
+      if (w.step < 4) { w.step++; this.renderWz(); window.scrollTo(0, 0); return; }
       this.saveWz();
     },
     saveWz() {
@@ -888,7 +944,7 @@
       if (w.edit) this.edit(w.edit.date, w.edit.slot, x => w.edit.hours.forEach(h => delete x.h[h]), true);
       const s = this.slotFor(w.date, w.nom);
       if (s < 0) return toast("Déjà 4 personnes pointées ce jour-là (RSG + 3).");
-      const ok = this.edit(w.date, s, x => { if (s) x.nom = w.nom; hours.forEach(h => { x.h[h] = { c: w.c, t: w.t }; }); }, true);
+      const ok = this.edit(w.date, s, x => { if (s) x.nom = w.nom; hours.forEach(h => { x.h[h] = linkOf({ cl: w.cl, c: w.c, t: w.t }); }); }, true);
       if (!ok) return;
       toast(`${hours.length} h pointée${hours.length > 1 ? "s" : ""} pour ${w.nom}`);
       this.date = w.date; this.view = "jour"; this.closeWz();

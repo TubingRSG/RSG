@@ -53,9 +53,17 @@
     ok.sort((a, b) => (b.statut === "accepte") - (a.statut === "accepte") || String(b.date).localeCompare(String(a.date)));
     return ok[0]?.id || null;
   }
+  // devis relié depuis le pointage (client + chantier d'un devis) : le plus utilisé pour ce chantier
+  function devisFromPointage(nom) {
+    const n = new Map(), k = key(nom);
+    for (const d of store.list("pointage")) for (const e of Object.values(d.h || {}))
+      if (e?.d && key(e.c) === k && store.get("devis", e.d)) n.set(e.d, (n.get(e.d) || 0) + 1);
+    return [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+  }
   function linkedDevis(nom) {
     const c = conf(nom);
     if (c && c.devisId !== undefined) return { id: c.devisId || null, auto: false };
+    const p = devisFromPointage(nom); if (p) return { id: p, auto: false, pointage: true };
     return { id: guessDevis(nom), auto: true };
   }
 
@@ -195,6 +203,7 @@
         <label class="sy-line"><span>Devis lié</span>
           <select data-sy-devis><option value="">— Aucun devis —</option>${dvs.map(d => `<option value="${d.id}" ${d.id === s.link.id ? "selected" : ""}>${esc(devisLabel(d))}</option>`).join("")}</select></label>
         ${s.link.auto && s.dv ? `<p class="sy-note">Devis trouvé automatiquement avec le nom du chantier : vérifiez-le.</p>` : ""}
+        ${s.link.pointage && s.dv ? `<p class="sy-note">Devis relié depuis le pointage (client + chantier).</p>` : ""}
         ${s.dv ? `<div class="sy-kv"><span>Devis ${esc(s.dv.numero)}</span><b>${money(s.devisHT)} HT</b></div>
           ${s.avs.length ? `<div class="sy-kv"><span>Avenant${s.avs.length > 1 ? "s" : ""} (${s.avs.length})</span><b>${s.avHT < 0 ? "− " : "+ "}${money(Math.abs(s.avHT))} HT</b></div>` : ""}` : ""}
         <label class="sy-line"><span>Prix vendu HT ${s.manuel ? `<button class="cp-link" data-sy-prixauto>reprendre le devis</button>` : ""}</span>
