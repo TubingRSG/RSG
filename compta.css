@@ -255,3 +255,12 @@ em.pos{color:var(--ok)} em.neg{color:var(--zero)} em.todo{color:var(--muted);fon
   .an-ch .sy-encbtn.mini{order:3}
   .an-ch .an-open{flex-basis:60%}
 }
+/* Synthèse chantiers : mini description du devis lié */
+.sy-dvmini{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface-2);display:flex;flex-direction:column;gap:6px}
+.sy-dvmini .h{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.sy-dvmini .h small{color:var(--muted);font-size:12.5px}
+.sy-dvmini .st{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;border-radius:5px;padding:1px 6px;background:var(--line)}
+.sy-dvmini .st-accepte{background:#1e9e50;color:#fff}.sy-dvmini .st-envoye{background:#2b6fd6;color:#fff}.sy-dvmini .st-refuse{background:var(--zero);color:#fff}
+.sy-dvmini ul{margin:0;padding-left:18px;font-size:13.5px}
+.sy-dvmini li{margin:1px 0}.sy-dvmini li.more{list-style:none;margin-left:-18px;color:var(--muted);font-size:12.5px}
+.sy-dvmini .btn{align-self:flex-start;height:38px}

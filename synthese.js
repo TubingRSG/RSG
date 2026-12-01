@@ -44,7 +44,17 @@
   const taux = () => { const t = store.get(COL, TAUX_ID) || {}; return { vente: t.vente ?? TAUX_DEF.vente, presta: t.presta ?? TAUX_DEF.presta }; };
   const conf = nom => store.get(COL, idOf(nom)) || null;
   const htOf = d => K().calc(d).ht;
-  const devisLabel = d => `${d.numero || "Devis"} · ${tr(d.client?.nom) || "client ?"}${tr(d.client?.ref) ? " · " + tr(d.client.ref) : ""}`;
+  const firstLine = d => { const l = tr(String((d.lignes || []).find(x => tr(x.d))?.d || "").split("\n")[0]); return l.length > 55 ? l.slice(0, 53) + "…" : l; };
+  const devisLabel = d => `${d.numero || "Devis"} · ${tr(d.client?.nom) || "client ?"}${tr(d.client?.ref) ? " · " + tr(d.client.ref) : ""}${firstLine(d) ? " — " + firstLine(d) : ""}`;
+  const STATUT = { brouillon: "Brouillon", envoye: "Envoyé", accepte: "Accepté", refuse: "Refusé" };
+  // mini description du devis lié : ses premières lignes, son montant, et un bouton pour l'ouvrir
+  const devisMini = d => {
+    const ls = (d.lignes || []).filter(l => tr(l.d)), more = ls.length - 3;
+    return `<div class="sy-dvmini">
+      <div class="h"><b>Devis ${esc(d.numero)}</b><span class="st st-${d.statut || "brouillon"}">${STATUT[d.statut] || "Brouillon"}</span><small>du ${fr(d.date)}</small></div>
+      <ul>${ls.slice(0, 3).map(l => `<li>${esc(tr(String(l.d).split("\n")[0]))}</li>`).join("")}${more > 0 ? `<li class="more">+ ${more} autre${more > 1 ? "s" : ""} ligne${more > 1 ? "s" : ""}</li>` : ""}</ul>
+      <button class="btn" data-sy-opendv="${d.id}">Ouvrir le devis ↗</button></div>`;
+  };
 
   // devis proposé automatiquement : le nom du chantier se retrouve dans le nom du client du devis
   function guessDevis(nom) {
@@ -202,6 +212,7 @@
         <h3>1. Prix vendu</h3>
         <label class="sy-line"><span>Devis lié</span>
           <select data-sy-devis><option value="">— Aucun devis —</option>${dvs.map(d => `<option value="${d.id}" ${d.id === s.link.id ? "selected" : ""}>${esc(devisLabel(d))}</option>`).join("")}</select></label>
+        ${s.dv ? devisMini(s.dv) : ""}
         ${s.link.auto && s.dv ? `<p class="sy-note">Devis trouvé automatiquement avec le nom du chantier : vérifiez-le.</p>` : ""}
         ${s.link.pointage && s.dv ? `<p class="sy-note">Devis relié depuis le pointage (client + chantier).</p>` : ""}
         ${s.dv ? `<div class="sy-kv"><span>Devis ${esc(s.dv.numero)}</span><b>${money(s.devisHT)} HT</b></div>
@@ -341,6 +352,7 @@
       const op = t.closest("[data-sy-open]"); if (op) { this.open = op.dataset.syOpen; if (mobile()) window.scrollTo(0, 0); return tab.render(); }
       if (t.closest("[data-sy-back]")) { this.open = null; return tab.render(); }
       const pb = t.closest("[data-sy-pdf]"); if (pb) return this.pdf(this.open, pb);
+      const od = t.closest("[data-sy-opendv]"); if (od) return window.devisTab?.openId(od.dataset.syOpendv);
       if (t.closest("[data-sy-mail]")) return this.mail(this.open);
       const en = t.closest("[data-sy-enc]"); if (en) return this.toggleEnc(en.dataset.syEnc, tab);
       if (t.closest("[data-sy-prixauto]")) return saveConf(this.open, { prix: null }).then(() => tab.render(true));

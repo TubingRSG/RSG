@@ -522,6 +522,15 @@
       }
     },
 
+    // ouvrir directement un devis depuis un autre onglet (ex. Comptabilité › Synthèse chantiers)
+    openId(id) {
+      const doc = store.get("devis", id); if (!doc) return toast("Ce devis n'existe plus.");
+      if (mobile()) this.m = { ...this.m, screen: "step", step: 5, id, draft: normalize(doc), edit5: false };
+      else { this.selId = id; this.draft = null; this.dirty = false; this.av = null; }
+      showTab("devis"); window.scrollTo(0, 0);
+      if (!mobile()) { this.draft = normalize(doc); this.renderList?.(); this.renderPage?.(); }
+    },
+
     /* -------------------------- téléphone -------------------------- */
     renderM() {
       const m = this.m;
