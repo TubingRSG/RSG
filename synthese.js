@@ -113,6 +113,7 @@
       pers, autres, manque, coutAutres, rsg, HT,
       t, vente, presta, reparti, cv, cp, charges, apres, net, ecart,
       enc: !!c.encaisse, encLe: c.encaisse ? (c.encaisseLe || null) : null,
+      orphelin: !temps.total,                       // plus aucune heure pointée : ancien nom de chantier
       rsgJour: net != null && rsg?.j ? r2(net / rsg.j) : null, rsgHeure: net != null && rsg?.h ? r2(net / rsg.h) : null,
       marge: net != null && prix ? Math.round(net / prix * 1000) / 10 : null };
   }
@@ -168,7 +169,8 @@
         </div>`;
       const rows = list.length ? list.map(s => this.row(s)).join("")
         : `<div class="dv-card cp-empty"><b>Aucun chantier ${this.scope === "tout" ? "" : "en " + frMonth(this.ym).toLowerCase()}.</b><span>Un chantier apparaît ici dès qu'il a des heures au pointage ou une facture / un ticket à son nom.</span></div>`;
-      const mois = this.scope === "mois" ? this.monthBox(all) : "";
+      const orph = all.filter(n => !(P()?.chantierStats ? P().chantierStats(null, n).total : 0));
+      const mois = this.scope === "mois" ? this.monthBox(all) : orph.length ? `<div class="sy-orphbar"><b>${orph.length} chantier${orph.length > 1 ? "s" : ""} sans heures pointées</b><span>Anciens noms : ouvrez-les pour transférer leurs réglages et factures vers le bon chantier, ou pour les supprimer.</span></div>` : "";
       const hint = this.scope === "mois" ? `<p class="sy-hint">Chantiers travaillés ou avec des achats ce mois-ci. Les chiffres sont ceux du chantier entier, depuis le début.</p>` : "";
       if (m) return head + mois + hint + `<div class="sy-list">${rows}</div>`;
       return head + mois + `<div class="sy-pc"><div><div class="sy-list">${rows}</div>${hint}</div><section class="sy-detail">${this.open ? this.detail(this.open, false) : ""}</section></div>`;
@@ -196,7 +198,7 @@
       const on = !mobile() && key(s.nom) === key(this.open);
       const res = s.net != null ? `<em class="${s.net < 0 ? "neg" : "pos"}">${money(s.net)}</em>` : s.prix == null ? `<em class="todo">Prix ?</em>` : `<em class="todo">À répartir</em>`;
       return `<button class="sy-row ${on ? "on" : ""}" data-sy-open="${esc(s.nom)}">
-        <span class="n"><b><i class="sy-dot ${s.enc ? "ok" : "no"}" title="${s.enc ? "Encaissé" : "Non encaissé"}"></i>${esc(s.nom)}</b><small>${s.temps.total ? `${h(s.temps.total)} · ${j(s.temps.nbJours)}` : "Pas d'heures pointées"}${s.prix != null ? " · vendu " + money(s.prix) : ""}</small></span>
+        <span class="n"><b><i class="sy-dot ${s.enc ? "ok" : "no"}" title="${s.enc ? "Encaissé" : "Non encaissé"}"></i>${esc(s.nom)}</b><small>${s.temps.total ? `${h(s.temps.total)} · ${j(s.temps.nbJours)}` : `<i class="sy-old">sans heures</i>`}${s.prix != null ? " · vendu " + money(s.prix) : ""}</small></span>
         ${res}<i>›</i></button>`;
     },
 
@@ -207,6 +209,7 @@
       <div class="sy-head"><h2>${esc(s.nom)}</h2><span>${T.first ? `Du ${fr(T.first)} au ${fr(T.last)}` : ""}</span>
         <span class="sy-pdfbtns"><button class="btn primary" data-sy-mail>Envoyer en PDF par mail</button><button class="btn" data-sy-pdf>Enregistrer en PDF</button></span></div>
       ${this.voyant(s)}
+      ${s.orphelin ? this.orphanBox(s) : ""}
 
       <div class="dv-card sy-card">
         <h3>1. Prix vendu</h3>
@@ -270,6 +273,46 @@
           <div><b>${money(s.rsgJour)}</b><small>par jour (${j(s.rsg.j)})</small></div>
           <div><b>${money(s.rsgHeure)}</b><small>par heure (${h(s.rsg.h)})</small></div></div>` : ""}
       </div>`;
+    },
+
+    // ancien chantier (plus d'heures pointées) : transférer ses réglages et ses factures / tickets, ou le supprimer
+    orphanBox(s) {
+      const targets = chantiers().filter(n => key(n) !== key(s.nom) && (P()?.chantierStats ? P().chantierStats(null, n).total : 0)).sort((a, b) => a.localeCompare(b, "fr"));
+      const nP = s.achatsL.length, hasConf = !!store.get(COL, idOf(s.nom));
+      return `<div class="dv-card sy-orph">
+        <b>Aucune heure pointée sur « ${esc(s.nom)} »</b>
+        <span>Si c'est un ancien nom de chantier (doublon), transférez-le vers le bon chantier ou supprimez-le.</span>
+        <span>${[hasConf ? "des réglages (devis, prix, répartition, encaissement…)" : "", nP ? `${nP} facture${nP > 1 ? "s" : ""} / ticket${nP > 1 ? "s" : ""}` : ""].filter(Boolean).join(" et ") || "Rien d'enregistré"} ${hasConf || nP ? "y " + (hasConf && nP || nP > 1 ? "sont" : "est") + " encore rattaché" + (hasConf && nP || nP > 1 ? "s" : "") + "." : ""}</span>
+        ${targets.length ? `<label class="sy-line"><span>Transférer vers le bon chantier</span>
+          <select data-sy-target><option value="">— Choisir le chantier —</option>${targets.map(n => `<option>${esc(n)}</option>`).join("")}</select></label>
+          <button class="btn primary" data-sy-move>Transférer et retirer « ${esc(s.nom)} »</button>` : ""}
+        <button class="btn danger" data-sy-drop ${nP ? "disabled" : ""}>Supprimer de la synthèse</button>
+        ${nP ? `<p class="sy-note">Pour supprimer, transférez d'abord ses factures / tickets (ou changez leur chantier dans « Factures / tickets »).</p>` : `<p class="sy-note">Supprime seulement ses réglages dans la Synthèse. Aucun pointage n'est touché.</p>`}
+      </div>`;
+    },
+    async moveTo(from, to, tab) {
+      if (!canEdit() || !to) return;
+      try {
+        const src = store.get(COL, idOf(from)), dst = store.get(COL, idOf(to)) || {}, p = {};
+        if (src) {                                   // le chantier gardé garde ses propres réglages ; on complète seulement ce qui manque
+          for (const k of ["devisId", "prix", "vente", "presta", "encaisse", "encaisseLe"]) if (dst[k] === undefined && src[k] !== undefined) p[k] = src[k];
+          if (src.couts) p.couts = { ...src.couts, ...(dst.couts || {}) };
+          if (Object.keys(p).length) await saveConf(to, p);
+        }
+        const pieces = store.list("compta").filter(x => key(x.chantier) === key(from));
+        for (const x of pieces) await store.patch("compta", x.id, { chantier: to });
+        if (src) await store.remove(COL, src.id);
+        toast(`« ${from} » transféré vers « ${to} »${pieces.length ? ` (${pieces.length} facture${pieces.length > 1 ? "s" : ""} / ticket${pieces.length > 1 ? "s" : ""})` : ""}`);
+        this.open = to;
+      } catch (e) { toast(frError(e)); }
+      tab.render(true);
+    },
+    async drop(nom, btn, tab) {
+      if (!canEdit()) return;
+      if (!btn.classList.contains("armed")) { btn.classList.add("armed"); btn.textContent = "Confirmer la suppression"; return; }
+      try { const c = store.get(COL, idOf(nom)); if (c) await store.remove(COL, c.id); toast(`« ${nom} » retiré de la synthèse`); this.open = null; }
+      catch (e) { toast(frError(e)); }
+      tab.render(true);
     },
 
     // voyant d'encaissement : c'est la date d'encaissement qui range le chantier dans la Synthèse annuelle
@@ -352,6 +395,8 @@
       const op = t.closest("[data-sy-open]"); if (op) { this.open = op.dataset.syOpen; if (mobile()) window.scrollTo(0, 0); return tab.render(); }
       if (t.closest("[data-sy-back]")) { this.open = null; return tab.render(); }
       const pb = t.closest("[data-sy-pdf]"); if (pb) return this.pdf(this.open, pb);
+      if (t.closest("[data-sy-move]")) { const to = this.el?.querySelector?.("[data-sy-target]")?.value || tab.el.querySelector("[data-sy-target]")?.value; if (!to) return toast("Choisissez d'abord le bon chantier."); return this.moveTo(this.open, to, tab); }
+      const dr = t.closest("[data-sy-drop]"); if (dr) return this.drop(this.open, dr, tab);
       const od = t.closest("[data-sy-opendv]"); if (od) return window.devisTab?.openId(od.dataset.syOpendv);
       if (t.closest("[data-sy-mail]")) return this.mail(this.open);
       const en = t.closest("[data-sy-enc]"); if (en) return this.toggleEnc(en.dataset.syEnc, tab);
