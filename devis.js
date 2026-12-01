@@ -583,21 +583,22 @@
           <div><div class="field"><label>Acomptes (signature / début / 3/4 / solde)</label></div><div class="dv-chips">${PRESETS.map(([n, v], i) => `<button data-preset="${i}" class="${String(v) === String(d.acomptes.map(num)) ? "on" : ""}">${n}</button>`).join("")}</div></div>
           <div class="dv-card dv-sum">${ACOMPTES.map((lab, i) => `<div><span>${lab.replace(" :", "")} (${num(d.acomptes[i])} %)</span><b>${eur.format(t.ttc * num(d.acomptes[i]) / 100)}</b></div>`).join("")}</div>`;
       } else {
-        h = `${m.id && window.avenantsView ? window.avenantsView.tabsHtml(m.id, d.numero, null) : ""}<p class="dv-q">Votre devis est prêt</p><p class="dv-sub">${esc(d.numero)} · ${esc(d.client.nom || "")}</p>
-          <div class="dv-prev" id="mPrev">${page(d, false)}</div>
+        h = `${m.id && window.avenantsView ? window.avenantsView.tabsHtml(m.id, d.numero, null) : ""}<p class="dv-q">${(d.statut || "brouillon") === "brouillon" ? "Devis en brouillon" : "Votre devis est prêt"}</p><p class="dv-sub">${esc(d.numero)} · ${esc(d.client.nom || "")}</p>
+          <div class="dv-card dv-modif"><b>Modifier le devis</b>
+            <div>${["Client", "Chantier", "Prestations", "Conditions"].map((n, i) => `<button class="btn" data-goto="${i + 1}">${n}</button>`).join("")}</div></div>
+          <button class="dv-prev" id="mPrev" data-goto="3" aria-label="Modifier les prestations du devis">${page(d, false)}<span class="dv-prevhint">Toucher pour modifier les prestations</span></button>
           <div class="dv-card dv-sum"><div><span>Total HT</span><b>${eur.format(t.ht)}</b></div><div><span>TVA ${pctTxt(d.tva)}</span><b>${eur.format(t.tv)}</b></div><div class="ttc"><span>Total TTC</span><b>${eur.format(t.ttc)}</b></div></div>
           <div class="dv-card"><div class="field"><label>Statut du devis</label></div>
             <div class="dv-seg dv-statut">${Object.entries(STATUTS).map(([k, v]) => `<button data-mstatut="${k}" class="st-${k} ${(d.statut || "brouillon") === k ? "on" : ""}" aria-pressed="${(d.statut || "brouillon") === k}">${v}</button>`).join("")}</div></div>
           <button class="btn primary big" data-act="mmail">Envoyer par mail</button>
           <button class="btn big" data-act="mfacturer">Facturer ce devis</button>
           <button class="btn big" data-act="mpdf">Enregistrer le PDF</button>
-          <div class="dv-edit"><span class="dv-sub" style="margin:0;align-self:center">Modifier :</span>${["Client", "Chantier", "Prestations", "Conditions"].map((n, i) => `<button data-goto="${i + 1}">${n}</button>`).join("")}</div>
           <button class="btn danger" data-act="mdelete">Supprimer ce devis</button>`;
       }
       this.el.innerHTML = `<div class="dv dv-m"><button class="btn dv-back" data-act="mtolist">‹ Liste des devis</button>${steps}${h}</div>
-        <div class="dv-nav"><button class="btn" data-act="mback">${st === 1 || st === 5 ? "Liste" : "Retour"}</button>
+        <div class="dv-nav"><button class="btn" data-act="mback">${m.edit5 && st < 5 ? "Annuler" : st === 1 || st === 5 ? "Liste" : "Retour"}</button>
           <div class="tt">Total TTC<b id="mTot">${eur.format(t.ttc)}</b></div>
-          ${st < 5 ? `<button class="btn primary" data-act="mnext">${st === 4 ? "Voir le devis" : "Suivant"}</button>` : ""}</div>`;
+          ${st < 5 ? `<button class="btn primary" data-act="mnext">${m.edit5 ? "Enregistrer" : st === 4 ? "Voir le devis" : "Suivant"}</button>` : ""}</div>`;
       if (st === 5) fitPreview();
       this.el.querySelectorAll(".dv-m textarea").forEach(grow);
     },
@@ -646,11 +647,11 @@
         if (r === "rerender-focus") { this.renderM(); const t = this.el.querySelectorAll(".dv-line textarea"); const last = t[t.length - 1]; last && (last.scrollIntoView({ block: "center" }), last.focus()); }
         return;
       }
-      if (g("[data-mopen]")) { m.id = g("[data-mopen]").dataset.mopen; m.draft = normalize(store.get("devis", m.id)); m.screen = "step"; m.step = 5; return this.renderM(); }
+      if (g("[data-mopen]")) { m.id = g("[data-mopen]").dataset.mopen; m.draft = normalize(store.get("devis", m.id)); m.screen = "step"; m.step = 5; m.edit5 = false; return this.renderM(); }
       if (g("[data-client]")) {
         const c = store.get("clients", g("[data-client]").dataset.client);
         Object.assign(m.draft.client, { nom: c.nom, adr1: c.adr1 || "", adr2: c.adr2 || "", email: c.email || "" }); m.draft.clientId = c.id;
-        toast(`${c.nom} : adresse remplie automatiquement`); m.step = 2; await this.saveM(); return this.renderM();
+        toast(`${c.nom} : adresse remplie automatiquement`); m.step = m.edit5 ? 5 : 2; if (m.edit5) m.edit5 = false; await this.saveM(); return this.renderM();
       }
       if (g("[data-valid]")) { m.draft.validite = g("[data-valid]").dataset.valid; return this.renderM(); }
       if (g("[data-qty]")) { const [i, s] = g("[data-qty]").dataset.qty.split("|").map(Number); const l = m.draft.lignes[i]; l.q = Math.max(0, num(l.q) + s); return this.renderM(); }
@@ -663,15 +664,24 @@
         m.draft.statut = k; if (await this.saveM()) { toast("Statut : " + STATUTS[k]); this.renderM(); }
         return;
       }
-      if (g("[data-goto]")) { m.step = +g("[data-goto]").dataset.goto; return this.renderM(); }
+      if (g("[data-goto]")) {                       // modifier une partie du devis depuis sa fiche, puis « Enregistrer » y revient
+        if (!canEdit()) return;
+        m.step = +g("[data-goto]").dataset.goto; m.edit5 = true; m.newClient = false; m.cq = "";
+        if (m.step === 3 && !m.draft.lignes.length) m.draft.lignes.push({ d: "", pu: "", q: 1 });
+        window.scrollTo(0, 0); return this.renderM();
+      }
       const a = g("[data-act]")?.dataset.act; if (!a) return;
-      if (a === "mnew") { if (!canEdit()) return; m.draft = normalize(blank()); m.id = null; m.screen = "step"; m.step = 1; m.newClient = false; m.cq = ""; m.liv = false; return this.renderM(); }
+      if (a === "mnew") { if (!canEdit()) return; m.draft = normalize(blank()); m.id = null; m.screen = "step"; m.step = 1; m.edit5 = false; m.newClient = false; m.cq = ""; m.liv = false; return this.renderM(); }
       if (a === "mclients") return openClients(() => this.renderM());
       if (a === "mnewclient") { m.newClient = true; m.draft.clientId = null; m.draft.client = Object.assign(m.draft.client, { nom: "", adr1: "", adr2: "", email: "" }); this.renderM(); $("#mcNom")?.focus(); return; }
       if (a === "mclist") { m.newClient = false; return this.renderM(); }
       if (a === "maddline") { m.draft.lignes.push({ d: "", pu: "", q: 1 }); this.renderM(); const k = m.draft.lignes.length - 1, t = $("#ml" + k); t && (t.scrollIntoView({ block: "center" }), t.focus()); return; }
       if (a === "mtolist") { if (m.draft && (m.id || m.draft.client.nom)) await this.saveM(); m.screen = "list"; window.scrollTo(0, 0); return this.renderM(); }
       if (a === "mback") {
+        if (m.edit5 && m.step < 5) {                 // annuler la modification : on reprend le devis enregistré
+          const saved = m.id && store.get("devis", m.id); if (saved) m.draft = normalize(saved);
+          m.edit5 = false; m.step = 5; window.scrollTo(0, 0); return this.renderM();
+        }
         if (m.step === 1 || m.step === 5) { if (m.draft && (m.id || m.draft.client.nom)) await this.saveM(); m.screen = "list"; return this.renderM(); }
         m.step--; return this.renderM();
       }
@@ -681,6 +691,7 @@
         if (m.step === 3 && !cleanLines(m.draft).lignes.some(l => String(l.d).trim())) { toast("Écrivez au moins une ligne (désignation)."); return; }
         m.draft = cleanLines(m.draft);
         if (!(await this.saveM())) return;
+        if (m.edit5) { m.edit5 = false; m.step = 5; toast("Devis enregistré"); window.scrollTo(0, 0); return this.renderM(); }
         m.step++; window.scrollTo(0, 0);
         if (m.step === 3 && !m.draft.lignes.length) m.draft.lignes.push({ d: "", pu: "", q: 1 });   // une première ligne vide, prête à remplir
         return this.renderM();

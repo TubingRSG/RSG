@@ -183,3 +183,11 @@ body:has(.dv-nav) .toast{bottom:calc(84px + env(safe-area-inset-bottom))}
 .a4 tbody td:first-child{white-space:pre-line}
 
 .a4 td .dl{display:block;min-height:1em}
+
+/* Téléphone : modifier un devis depuis sa fiche */
+.dv-modif{display:flex;flex-direction:column;gap:8px;border:1.5px solid var(--red)}
+.dv-modif b{font-size:15px}
+.dv-modif>div{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.dv-modif .btn{height:48px;font-size:15px;font-weight:700}
+button.dv-prev{display:block;width:100%;padding:0;position:relative;cursor:pointer;text-align:left;font:inherit;color:inherit}
+.dv-prevhint{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);background:rgba(0,0,0,.78);color:#fff;font-size:12.5px;font-weight:600;border-radius:999px;padding:5px 12px;white-space:nowrap;pointer-events:none}

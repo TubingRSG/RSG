@@ -1,7 +1,7 @@
 // RSG — garde l'application sur l'appareil pour qu'elle s'ouvre même sans Internet.
 // Les données, elles, viennent de la base (ou de la dernière copie gardée par l'application).
-const CACHE = "rsg-v19";
-const SHELL = ["./", "./index.html", "./logo.png", "./favicon.ico", "./icon-192.png", "./icon-512.png", "./manifest.json", "./devis.js?v=19", "./devis.css?v=19", "./logo-devis.png", "./pointage.js?v=19", "./pointage.css?v=19", "./factures.js?v=19", "./factures.css?v=19", "./avenants.js?v=19", "./compta.js?v=19", "./compta.css?v=19", "./synthese.js?v=19", "./annuel.js?v=19", "./fonctions.js?v=19", "./fonctions.css?v=19"];
+const CACHE = "rsg-v20";
+const SHELL = ["./", "./index.html", "./logo.png", "./favicon.ico", "./icon-192.png", "./icon-512.png", "./manifest.json", "./devis.js?v=20", "./devis.css?v=20", "./logo-devis.png", "./pointage.js?v=20", "./pointage.css?v=20", "./factures.js?v=20", "./factures.css?v=20", "./avenants.js?v=20", "./compta.js?v=20", "./compta.css?v=20", "./synthese.js?v=20", "./annuel.js?v=20", "./fonctions.js?v=20", "./fonctions.css?v=20"];
 const LIBS = [
   "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js",
   "https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js",

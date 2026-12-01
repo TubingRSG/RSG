@@ -28,8 +28,20 @@
   /* ---------- client ↔ devis : relier une heure pointée à un devis ---------- */
   const devisOf = cl => !tr(cl) ? [] : store.list("devis").filter(d => d.statut !== "refuse" && key(d.client?.nom) === key(cl))
     .sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  const chLabel = d => tr(d.client?.ref) || d.numero || "Devis";
-  const matchDevis = (cl, c) => !tr(c) ? null : devisOf(cl).find(d => key(chLabel(d)) === key(c) || key(d.numero) === key(c)) || null;
+  // nom de chantier d'un devis : sa référence ; si le client a plusieurs devis avec la même référence, on ajoute le numéro
+  const chLabel = d => {
+    const ref = tr(d.client?.ref); if (!ref) return d.numero || "Devis";
+    const twin = store.list("devis").some(x => x.id !== d.id && x.statut !== "refuse" && key(x.client?.nom) === key(d.client?.nom) && key(x.client?.ref) === key(ref));
+    return twin ? `${ref} – ${d.numero}` : ref;
+  };
+  // pour reconnaître un devis : sa première ligne (jamais le prix : d'autres personnes peuvent pointer)
+  const devisDesc = d => { const l = tr(String(d.lignes?.find(x => tr(x.d))?.d || "").split("\n")[0]); return l.length > 70 ? l.slice(0, 68) + "…" : l; };
+  const shortNum = d => d?.numero || "";
+  const matchDevis = (cl, c) => {
+    if (!tr(c)) return null;
+    const l = devisOf(cl), exact = l.find(d => key(chLabel(d)) === key(c) || key(d.numero) === key(c)); if (exact) return exact;
+    const same = l.filter(d => key(d.client?.ref) === key(c)); return same.length === 1 ? same[0] : null;   // plusieurs devis : il faut choisir lequel
+  };
   const devisTravaux = id => { const d = id && store.get("devis", id); if (!d) return [];
     const m = new Map(); for (const l of d.lignes || []) { const t = tr(String(l.d || "").split("\n")[0]); if (t && !m.has(key(t))) m.set(key(t), t); } return [...m.values()].slice(0, 12); };
   const linkOf = e => { const dv = matchDevis(e.cl, e.c); if (dv) e.d = dv.id; else delete e.d; return e; };
@@ -346,7 +358,7 @@
         const s = +i.dataset.s, h = +i.dataset.h, e0 = this.doc(this.date, s).h?.[h] || {}, dvs = devisOf(e0.cl);
         if (dvs.length === 1 && !tr(e0.c)) {                     // le client n'a qu'un devis : son chantier est proposé directement
           this.edit(this.date, s, d => { d.h[h] = linkOf({ ...(d.h[h] || {}), c: chLabel(dvs[0]) }); });
-          this.fillGrid(); this.fillDetail(); toast(`Relié au devis ${dvs[0].numero} : ${chLabel(dvs[0])}`);
+          this.fillGrid(); this.fillDetail(); toast(`Relié au devis ${dvs[0].numero} : ${devisDesc(dvs[0])}`);
         }
       });
       // Recopier une heure sur plusieurs heures : tirer le petit carré rouge (comme dans Excel)
@@ -459,13 +471,19 @@
     markLink(s, h, e) {
       const i = this.el.querySelector(`.pt-grid input[data-s="${s}"][data-h="${h}"][data-k="c"]`); if (!i) return;
       const dv = e?.d && store.get("devis", e.d), td = i.closest("td");
-      td.classList.toggle("lk", !!dv); td.title = dv ? `Relié au devis ${dv.numero}` : "";
+      td.classList.toggle("lk", !!dv); td.title = dv ? `Relié au devis ${dv.numero} : ${devisDesc(dv)}` : "";
+      const tw = e?.cl && e?.c && !dv && devisOf(e.cl).filter(d => key(d.client?.ref) === key(e.c)).length > 1;
+      td.classList.toggle("amb", !!tw); if (tw) td.title = "Plusieurs devis de ce client ont ce chantier : choisissez celui avec le bon numéro dans la liste";
     },
     // listes proposées selon la ligne : chantiers des devis du client, travaux du devis
     suggestFor(i) {
       const k = this.known(), s = i.dataset.s, h = i.dataset.h, e = this.doc(this.date, +s).h?.[h] || {};
       const opts = a => [...new Map(a.filter(Boolean).map(v => [key(v), v])).values()].slice(0, 60).map(v => `<option value="${esc(v)}"></option>`).join("");
-      if (i.dataset.k === "c") this.el.querySelector("#ptCh").innerHTML = opts([...devisOf(e.cl).map(chLabel), ...k.chOf(e.cl), ...k.ch]);
+      if (i.dataset.k === "c") {
+        const dvs = devisOf(e.cl), seen = new Set(dvs.map(d => key(chLabel(d))));
+        this.el.querySelector("#ptCh").innerHTML = dvs.map(d => `<option value="${esc(chLabel(d))}" label="Devis ${esc(d.numero)} · ${esc(devisDesc(d))}"></option>`).join("")
+          + opts([...k.chOf(e.cl), ...k.ch].filter(v => !seen.has(key(v))));
+      }
       if (i.dataset.k === "t") this.el.querySelector("#ptTr").innerHTML = opts([...devisTravaux(e.d), ...k.trv(e.c), ...k.allT]);
     },
     fillDetail() {
@@ -676,7 +694,7 @@
           <div class="pt-ph"><span class="av${s ? "" : " rsg"}">${s ? esc(initials(this.label(d))) : "RSG"}</span><b>${esc(this.label(d))}</b><em>${per[s]} h</em></div>
           ${bl.map(b => `<div class="pt-blkrow"><button class="pt-blk" data-blk="${s}|${b.hours.join(",")}">
             <span class="hrs">${pad(b.from)}h – ${pad(b.to)}h</span>
-            <span class="what">${b.cl ? `<em class="pt-cl">${esc(b.cl)}${b.d ? ` <i class="pt-lk">devis</i>` : ""}</em>` : ""}<b>${esc(b.c || SANS)}</b>${b.t ? `<small>${esc(b.t)}</small>` : ""}</span>
+            <span class="what">${b.cl ? `<em class="pt-cl">${esc(b.cl)}${b.d && store.get("devis", b.d) ? ` <i class="pt-lk">devis ${esc(shortNum(store.get("devis", b.d)))}</i>` : ""}</em>` : ""}<b>${esc(b.c || SANS)}</b>${b.t ? `<small>${esc(b.t)}</small>` : ""}</span>
             <i>${b.hours.length} h</i></button>
             <button class="pt-trash" data-del="${s}|${b.hours.join(",")}" aria-label="Supprimer ce pointage"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg><span>Supprimer ?</span></button></div>`).join("")}
         </div>`;
@@ -853,12 +871,12 @@
         const others = k.ch.filter(c => !mine.some(x => key(x) === key(c)) && !dvs.some(d => key(chLabel(d)) === key(c))).slice(0, 8);
         h = `<p class="dv-q">Sur quel chantier ?</p><p class="dv-sub">${esc(w.nom)} · ${esc(w.cl || "sans client")}</p>
           <div class="field"><label for="wzC">Chantier</label><input id="wzC" placeholder="ex. Garde-corps terrasse, Atelier…" autocomplete="off" value="${esc(w.c)}"></div>
-          ${dvs.length ? `<div class="pt-lbl">Devis de ${esc(w.cl)}</div><div class="pt-dvl">${dvs.map(d => `<button data-cdv="${d.id}" class="${w.d === d.id ? "on" : ""}"><b>${esc(chLabel(d))}</b><span>Devis ${esc(d.numero)}${d.statut === "accepte" ? " · accepté" : ""}</span></button>`).join("")}</div>` : ""}
+          ${dvs.length ? `<div class="pt-lbl">Devis de ${esc(w.cl)}${dvs.length > 1 ? " : choisissez le bon" : ""}</div><div class="pt-dvl">${dvs.map(d => `<button data-cdv="${d.id}" class="${w.d === d.id ? "on" : ""}"><b>${esc(tr(d.client?.ref) || d.numero)}</b><span class="n">Devis ${esc(d.numero)}${d.statut === "accepte" ? " · accepté" : d.statut === "envoye" ? " · envoyé" : d.statut === "brouillon" ? " · brouillon" : ""}</span><span>${esc(devisDesc(d))}</span></button>`).join("")}</div>` : ""}
           ${mine.length ? `<div class="pt-lbl">Chantiers déjà pointés pour ${esc(w.cl)}</div><div class="dv-chips">${mine.slice(0, 8).map(c => `<button data-c="${esc(c)}" class="${key(c) === key(w.c) ? "on" : ""}">${esc(c)}</button>`).join("")}</div>` : ""}
           ${others.length ? `<div class="pt-lbl">Chantiers récents</div><div class="dv-chips">${others.map(c => `<button data-c="${esc(c)}" class="${key(c) === key(w.c) ? "on" : ""}">${esc(c)}</button>`).join("")}</div>` : ""}`;
       } else if (w.step === 3) {
-        const sug = [...new Map([...devisTravaux(w.d), ...(w.c ? k.trv(w.c) : [])].map(v => [key(v), v])).values()].slice(0, 10);
-        h = `<p class="dv-q">Qu'est-ce qui a été fait ?</p><p class="dv-sub">${esc(w.nom)} · ${esc(w.c || SANS)}</p>
+        const sug = [...new Map([...devisTravaux(w.d), ...(w.c ? k.trv(w.c) : [])].map(v => [key(v), v])).values()].slice(0, 10), wd = w.d && store.get("devis", w.d);
+        h = `<p class="dv-q">Qu'est-ce qui a été fait ?</p><p class="dv-sub">${esc(w.nom)} · ${esc(w.c || SANS)}${wd ? ` · <span class="pt-lk">devis ${esc(wd.numero)}</span>` : ""}</p>
           <div class="field"><label for="wzT">Travail effectué</label><textarea id="wzT" rows="3" placeholder="ex. Pose garde-corps">${esc(w.t)}</textarea></div>
           ${sug.length ? `<div class="pt-lbl">${w.d ? "Lignes du devis et travaux déjà faits" : "Déjà fait sur ce chantier"}</div><div class="dv-chips">${sug.map(t => `<button data-t="${esc(t)}" class="${key(t) === key(w.t) ? "on" : ""}">${esc(t)}</button>`).join("")}</div>` : ""}`;
       } else {
