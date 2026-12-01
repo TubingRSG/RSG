@@ -113,6 +113,8 @@
       pers, autres, manque, coutAutres, rsg, HT,
       t, vente, presta, reparti, cv, cp, charges, apres, net, ecart,
       enc: !!c.encaisse, encLe: c.encaisse ? (c.encaisseLe || null) : null,
+      // nom affiché : toujours avec le numéro du devis lié (le chantier reste rangé sous son nom pointé)
+      label: dv && !key(nom).includes(key(dv.numero)) ? `${nom} – ${dv.numero}` : nom,
       orphelin: !temps.total,                       // plus aucune heure pointée : ancien nom de chantier
       rsgJour: net != null && rsg?.j ? r2(net / rsg.j) : null, rsgHeure: net != null && rsg?.h ? r2(net / rsg.h) : null,
       marge: net != null && prix ? Math.round(net / prix * 1000) / 10 : null };
@@ -184,7 +186,7 @@
       const manque = enc.filter(x => !x.reparti).length, mn = frMonth(this.ym).toLowerCase();
       return `<div class="dv-card sy-month">
         <div class="sy-mca"><span>Chiffre d'affaires encaissé en ${mn}</span><b>${money(ca)}</b>
-          <small>${enc.length ? `${enc.length} chantier${enc.length > 1 ? "s" : ""} : ${enc.map(x => esc(x.nom)).join(", ")}` : "Aucun chantier encaissé ce mois-ci"}</small></div>
+          <small>${enc.length ? `${enc.length} chantier${enc.length > 1 ? "s" : ""} : ${enc.map(x => esc(x.label)).join(", ")}` : "Aucun chantier encaissé ce mois-ci"}</small></div>
         <div class="sy-murs"><span>À déclarer à l'URSSAF pour ${mn}</span>
           <table><thead><tr><th></th><th>Chiffre d'affaires</th><th>Charges</th></tr></thead><tbody>
             <tr><td>Revente (${pct(t.vente)})</td><td>${money(v)}</td><td>${money(cv)}</td></tr>
@@ -198,7 +200,7 @@
       const on = !mobile() && key(s.nom) === key(this.open);
       const res = s.net != null ? `<em class="${s.net < 0 ? "neg" : "pos"}">${money(s.net)}</em>` : s.prix == null ? `<em class="todo">Prix ?</em>` : `<em class="todo">À répartir</em>`;
       return `<button class="sy-row ${on ? "on" : ""}" data-sy-open="${esc(s.nom)}">
-        <span class="n"><b><i class="sy-dot ${s.enc ? "ok" : "no"}" title="${s.enc ? "Encaissé" : "Non encaissé"}"></i>${esc(s.nom)}</b><small>${s.temps.total ? `${h(s.temps.total)} · ${j(s.temps.nbJours)}` : `<i class="sy-old">sans heures</i>`}${s.prix != null ? " · vendu " + money(s.prix) : ""}</small></span>
+        <span class="n"><b><i class="sy-dot ${s.enc ? "ok" : "no"}" title="${s.enc ? "Encaissé" : "Non encaissé"}"></i>${esc(s.label)}</b><small>${s.temps.total ? `${h(s.temps.total)} · ${j(s.temps.nbJours)}` : `<i class="sy-old">sans heures</i>`}${s.prix != null ? " · vendu " + money(s.prix) : ""}</small></span>
         ${res}<i>›</i></button>`;
     },
 
@@ -206,7 +208,7 @@
       const s = stats(nom), dvs = store.list("devis").sort((a, b) => String(b.date).localeCompare(String(a.date)));
       const T = s.temps;
       return `${m ? `<button class="btn pt-back" data-sy-back>‹ Liste des chantiers</button>` : ""}
-      <div class="sy-head"><h2>${esc(s.nom)}</h2><span>${T.first ? `Du ${fr(T.first)} au ${fr(T.last)}` : ""}</span>
+      <div class="sy-head"><h2>${esc(s.label)}</h2><span>${T.first ? `Du ${fr(T.first)} au ${fr(T.last)}` : ""}</span>
         <span class="sy-pdfbtns"><button class="btn primary" data-sy-mail>Envoyer en PDF par mail</button><button class="btn" data-sy-pdf>Enregistrer en PDF</button></span></div>
       ${this.voyant(s)}
       ${s.orphelin ? this.orphanBox(s) : ""}
@@ -334,7 +336,7 @@
       const s = stats(nom), T = s.temps, L = window.RSG_LOGO_DEVIS || "logo-devis.png", today = new Date().toLocaleDateString("fr-FR");
       const row = (a, b, cls = "") => `<tr class="${cls}"><td>${a}</td><td class="b">${b}</td></tr>`;
       return `<div class="pt pt-pdf"><div class="pt-sheet pt-msheet sy-sheet" style="width:794px">
-        <div class="pt-title"><img src="${L}" alt="RSG"><div><b>SYNTHÈSE CHANTIER</b><span>${esc(s.nom)}${T.first ? ` · du ${fr(T.first)} au ${fr(T.last)}` : ""}</span></div></div>
+        <div class="pt-title"><img src="${L}" alt="RSG"><div><b>SYNTHÈSE CHANTIER</b><span>${esc(s.label)}${T.first ? ` · du ${fr(T.first)} au ${fr(T.last)}` : ""}</span></div></div>
         <p class="sy-pdfenc ${s.enc ? "ok" : ""}">${s.enc ? `Encaissé${s.encLe ? " le " + fr(s.encLe) : ""}` : "Non encaissé"}</p>
         <h2>1. Prix vendu</h2>
         <table class="pt-sum sy-t2"><tbody>

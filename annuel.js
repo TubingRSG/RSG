@@ -88,7 +88,7 @@
           <h3>Chantiers encaissés en ${this.y}, du plus rentable au moins rentable</h3>
           ${Y.enc.length ? Y.enc.map((x, i) => `<div class="an-ch">
               <span class="r">${i + 1}</span>
-              <button class="an-open" data-an-open="${esc(x.nom)}"><b>${dot(x)}${esc(x.nom)}</b><small>encaissé le ${s.fr(x.encLe)} · vendu ${money(x.prix)}${x.marge != null ? ` · ${String(x.marge).replace(".", ",")} %` : ""}</small></button>
+              <button class="an-open" data-an-open="${esc(x.nom)}"><b>${dot(x)}${esc(x.label)}</b><small>encaissé le ${s.fr(x.encLe)} · vendu ${money(x.prix)}${x.marge != null ? ` · ${String(x.marge).replace(".", ",")} %` : ""}</small></button>
               <em class="${x.net == null ? "todo" : x.net < 0 ? "neg" : "pos"}">${x.net != null ? money(x.net) : "À répartir"}</em></div>`).join("")
             : `<p class="sy-note">Aucun chantier encaissé en ${this.y}. Allumez le voyant « Encaissé » dans « Synthèse chantiers ».</p>`}
         </div>
@@ -97,7 +97,7 @@
           <h3>Vendus, pas encore encaissés</h3>
           ${Y.attente.length ? Y.attente.map(x => `<div class="an-ch">
               <button class="sy-encbtn mini" data-sy-enc="${esc(x.nom)}"><i class="sy-dot no"></i>Non encaissé</button>
-              <button class="an-open" data-an-open="${esc(x.nom)}"><b>${esc(x.nom)}</b><small>vendu ${money(x.prix)}${x.dv ? " · devis " + esc(x.dv.numero) : ""}</small></button>
+              <button class="an-open" data-an-open="${esc(x.nom)}"><b>${esc(x.label)}</b><small>vendu ${money(x.prix)}${x.dv ? " · devis " + esc(x.dv.numero) : ""}</small></button>
               <em>${money(x.prix)}</em></div>`).join("") + `<div class="sy-kv tot"><span>Reste à encaisser</span><b>${money(Y.attente.reduce((a, x) => a + x.prix, 0))}</b></div>`
             : `<p class="sy-note">Rien en attente : tous les chantiers vendus sont encaissés.</p>`}
         </div>
@@ -128,9 +128,9 @@
         </tbody></table>
         <h2>4. Chantiers encaissés</h2>
         <table class="pt-sum an-pt4"><thead><tr><th>Chantier</th><th>Encaissé le</th><th>Vendu HT</th><th>Bénéfice</th></tr></thead><tbody>
-          ${Y.enc.length ? Y.enc.map(x => `<tr><td>${esc(x.nom)}</td><td>${s.fr(x.encLe)}</td><td>${money(x.prix)}</td><td class="b">${x.net != null ? money(x.net) : "à répartir"}</td></tr>`).join("") : `<tr><td colspan="4" class="empty">Aucun chantier encaissé.</td></tr>`}
+          ${Y.enc.length ? Y.enc.map(x => `<tr><td>${esc(x.label)}</td><td>${s.fr(x.encLe)}</td><td>${money(x.prix)}</td><td class="b">${x.net != null ? money(x.net) : "à répartir"}</td></tr>`).join("") : `<tr><td colspan="4" class="empty">Aucun chantier encaissé.</td></tr>`}
         </tbody></table>
-        ${Y.attente.length ? `<p class="sy-pdffoot" style="text-align:left">Reste à encaisser : ${money(Y.attente.reduce((a, x) => a + x.prix, 0))} (${Y.attente.map(x => esc(x.nom)).join(", ")}).</p>` : ""}
+        ${Y.attente.length ? `<p class="sy-pdffoot" style="text-align:left">Reste à encaisser : ${money(Y.attente.reduce((a, x) => a + x.prix, 0))} (${Y.attente.map(x => esc(x.label)).join(", ")}).</p>` : ""}
         <p class="sy-pdffoot">Édité le ${new Date().toLocaleDateString("fr-FR")} · RSG – Réalisations Soudures Générales</p>
       </div></div>`;
     },
