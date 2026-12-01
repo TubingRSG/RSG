@@ -324,6 +324,15 @@
         const n = e.target.closest("[data-nav]");
         if (n) { if (this.view === "jour") this.date = addDays(this.date, +n.dataset.nav); else this.month = addMonths(this.month, +n.dataset.nav); return this.renderPc(); }
         const ml = e.target.closest("[data-mail]"); if (ml) return this.sendMail(ml.dataset.mail);
+        const cr = e.target.closest("[data-cprsg]");
+        if (cr) {
+          const s = +cr.dataset.cprsg, inp = this.el.querySelector(`.pt-grid input[data-k="nom"][data-s="${s}"]`), nom = tr(inp?.value);
+          if (!nom) { inp?.focus(); return toast("Écrivez d'abord le nom de la personne dans cette colonne."); }
+          const busy = this.hoursOf(this.doc(this.date, s)).length;
+          if (busy && !cr.classList.contains("armed")) { cr.classList.add("armed"); cr.textContent = "Confirmer ?"; setTimeout(() => { cr.classList.remove("armed"); cr.textContent = "⇩ Copier RSG"; }, 4000); return toast(`${nom} a déjà des heures : les mêmes horaires seront remplacés. Cliquez encore pour confirmer.`); }
+          if (this.copyRSG(this.date, s, nom)) { this.fillGrid(true); this.fillDetail(); }
+          return;
+        }
         if (e.target.closest("[data-today]")) { this.date = isoToday(); this.month = this.date.slice(0, 7); return this.renderPc(); }
         const pr = e.target.closest("[data-person]"); if (pr) { this.person = pr.dataset.person; this.chantier = null; return this.renderPc(); }
         const chx = e.target.closest("[data-chantier]"); if (chx) { this.chantier = chx.dataset.chantier; this.chScope = this.view === "chantiers" ? "tout" : "mois"; this.person = null; window.scrollTo(0, 0); return this.renderPc(); }
@@ -443,7 +452,7 @@
               <thead>
                 <tr><th rowspan="2" class="hcell">Heure</th>
                   <th colspan="3" class="p0">RSG</th>
-                  ${[1, 2, 3].map(s => `<th colspan="3" class="pn"><input data-s="${s}" data-k="nom" list="ptPers" placeholder="Nom de la personne ${s + 1}" aria-label="Nom de la personne ${s + 1}" autocomplete="off"></th>`).join("")}
+                  ${[1, 2, 3].map(s => `<th colspan="3" class="pn"><div class="pt-pnw"><input data-s="${s}" data-k="nom" list="ptPers" placeholder="Nom de la personne ${s + 1}" aria-label="Nom de la personne ${s + 1}" autocomplete="off"><button class="pt-cp" data-cprsg="${s}" title="Recopier toutes les heures de RSG de ce jour sur cette personne (travail d'équipe)">⇩ Copier RSG</button></div></th>`).join("")}
                 </tr>
                 <tr>${"<th class=\"kh\">Client</th><th>Chantier</th><th>Travail effectué</th>".repeat(NB)}</tr>
               </thead>
@@ -697,6 +706,7 @@
             <span class="what">${b.cl ? `<em class="pt-cl">${esc(b.cl)}${b.d && store.get("devis", b.d) ? ` <i class="pt-lk">devis ${esc(shortNum(store.get("devis", b.d)))}</i>` : ""}</em>` : ""}<b>${esc(b.c || SANS)}</b>${b.t ? `<small>${esc(b.t)}</small>` : ""}</span>
             <i>${b.hours.length} h</i></button>
             <button class="pt-trash" data-del="${s}|${b.hours.join(",")}" aria-label="Supprimer ce pointage"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg><span>Supprimer ?</span></button></div>`).join("")}
+        ${s === 0 ? this.copyBoxM(docs) : ""}
         </div>`;
       }).join("");
       return `
@@ -784,6 +794,22 @@
       if (n) { if (this.view === "jour") this.date = addDays(this.date, +n.dataset.mnav); else this.month = addMonths(this.month, +n.dataset.mnav); return this.renderM(); }
       const ml = t.closest("[data-mail]"); if (ml) return this.sendMail(ml.dataset.mail);
       if (t.closest("[data-new]")) { if (!canEdit()) return; return this.openWz(); }
+      if (t.closest("[data-cpopen]")) { if (!canEdit()) return; this.cpOpen = true; return this.renderM(); }
+      if (t.closest("[data-cpclose]")) { this.cpOpen = false; return this.renderM(); }
+      const cp = t.closest("[data-cpto]");
+      if (cp) {
+        const nom = tr(cp.dataset.cpto || this.el.querySelector("#ptCpNom")?.value);
+        if (!nom) return toast("Choisissez ou écrivez le nom de la personne.");
+        if (key(nom) === "rsg") return toast("Choisissez une autre personne que RSG.");
+        const s = this.slotFor(this.date, nom); if (s < 0) return toast("Déjà 4 personnes pointées ce jour-là (RSG + 3).");
+        if (this.hoursOf(this.doc(this.date, s)).length && !cp.classList.contains("armed")) {
+          this.el.querySelectorAll("[data-cpto].armed").forEach(x => { x.classList.remove("armed"); x.textContent = x.dataset.cpto || "Copier"; });
+          cp.classList.add("armed"); cp.textContent = "Confirmer ?";
+          return toast(`${nom} a déjà des heures : les mêmes horaires seront remplacés. Touchez encore pour confirmer.`);
+        }
+        if (this.copyRSG(this.date, s, nom)) { this.cpOpen = false; this.renderM(); }
+        return;
+      }
       const del = t.closest("[data-del]");
       if (del) {
         if (!canEdit()) return;
@@ -826,6 +852,24 @@
     openWz(w) {
       this.wz = Object.assign({ step: 0, date: this.date, nom: "", cl: "", c: "", d: null, t: "", hours: new Set(), edit: null }, w || {});
       this.renderWz(); window.scrollTo(0, 0);
+    },
+    // Travail d'équipe : recopier toutes les heures de RSG du jour sur une autre personne
+    copyRSG(date, s, nom) {
+      const src = this.doc(date, 0).h || {}, hours = Object.keys(src).map(Number).filter(h => filled(src[h])).sort((a, b) => a - b);
+      if (!hours.length) { toast("RSG n'a pas encore d'heures ce jour-là."); return false; }
+      const ok = this.edit(date, s, x => { if (s && nom) x.nom = nom; hours.forEach(h => { x.h[h] = { ...src[h] }; }); }, true);
+      if (ok) toast(`${hours.length} h de RSG copiée${hours.length > 1 ? "s" : ""} sur ${nom}`);
+      return ok;
+    },
+    copyBoxM(docs) {
+      if (!this.cpOpen) return `<button class="btn pt-cpbtn" data-cpopen>👥 Copier ces heures sur une autre personne</button>`;
+      const k = this.known(), here = docs.filter(d => d.slot && this.name(d)).map(d => this.name(d));
+      const names = [...new Map([...here, ...k.pers].filter(n => key(n) !== "rsg").map(n => [key(n), n])).values()].slice(0, 10);
+      return `<div class="pt-cpbox"><b>Copier les heures de RSG sur :</b>
+        ${names.length ? `<div class="dv-chips">${names.map(n => `<button data-cpto="${esc(n)}">${esc(n)}</button>`).join("")}</div>` : ""}
+        <div class="pt-cpnew"><input id="ptCpNom" placeholder="Autre personne" autocomplete="off"><button class="btn primary" data-cpto="">Copier</button></div>
+        <p class="dv-sub" style="margin:0">Mêmes heures, même client, chantier et travail. Ses heures déjà pointées aux mêmes horaires sont remplacées.</p>
+        <button class="btn" data-cpclose>Annuler</button></div>`;
     },
     slotFor(date, nom) {
       if (key(nom) === "rsg") return 0;

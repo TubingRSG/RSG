@@ -229,3 +229,15 @@ body.pt-filling,body.pt-filling *{cursor:ns-resize!important;user-select:none}
 .pt-dvl button span.n{font-weight:700;color:#1e8a4c}
 .pt-dvl button.on span.n{color:#fff}
 .pt-grid tbody td.c.amb::after{content:"?";position:absolute;right:3px;top:50%;margin-top:-8px;width:16px;height:16px;border-radius:50%;background:#e0a100;color:#fff;font-size:11px;font-weight:800;line-height:16px;text-align:center;pointer-events:none}
+/* Travail d'équipe : copier les heures de RSG */
+.pt-pnw{display:flex;align-items:center;gap:6px}
+.pt-pnw input{flex:1;min-width:0}
+.pt-cp{flex:none;border:1px solid #c00000;background:#fff;color:#c00000;border-radius:6px;font-size:11px;font-weight:700;padding:3px 7px;cursor:pointer;white-space:nowrap}
+.pt-cp:hover{background:#c00000;color:#fff}
+.pt-cp.armed{background:#c00000;color:#fff}
+.pt-pdf .pt-cp{display:none}
+.pt-cpbtn{width:100%;margin-top:8px}
+.pt-cpbox{display:flex;flex-direction:column;gap:10px;margin-top:10px;padding:12px;border:1.5px dashed #c00000;border-radius:12px}
+.pt-cpnew{display:flex;gap:8px}
+.pt-cpnew input{flex:1;min-width:0;height:44px;border:1.5px solid var(--line);border-radius:10px;padding:0 10px;font-size:16px;background:var(--bg);color:var(--ink)}
+.pt-cpbox [data-cpto].armed{background:#c00000;color:#fff;border-color:#c00000}
