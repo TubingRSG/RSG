@@ -37,6 +37,8 @@
   // pour reconnaître un devis : sa première ligne (jamais le prix : d'autres personnes peuvent pointer)
   const devisDesc = d => { const l = tr(String(d.lignes?.find(x => tr(x.d))?.d || "").split("\n")[0]); return l.length > 70 ? l.slice(0, 68) + "…" : l; };
   const shortNum = d => d?.numero || "";
+  // client · chantier (+ n° du devis) : affiché dans le pointage mensuel et le récapitulatif d'une personne
+  const chLab = (cl, c, id) => (tr(cl) ? tr(cl) + " · " : "") + chFull(c, id);
   // encadré « mois + année » (et le jour pour le pointage journalier), bien visible en haut à droite des PDF
   const perBox = (ym, iso) => { if (!ym) return ""; const dt = new Date((iso || ym + "-15") + "T12:00:00");
     return `<div class="pt-per">${iso ? `<i>${esc(cap(dt.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric" })))}</i>` : ""}<span>${esc(dt.toLocaleDateString("fr-FR", { month: "long" }))}</span><b>${dt.getFullYear()}</b></div>`; };
@@ -103,9 +105,14 @@
       for (const d of docs) {
         const hs = this.hoursOf(d); if (!hs.length) continue;
         add(pers, this.label(d), d.date, hs.length); total += hs.length;
-        for (const h of hs) add(ch, tr(d.h[h].c) || SANS, d.date, 1);
+        for (const h of hs) {
+          const e = d.h[h]; add(ch, tr(e.c) || SANS, d.date, 1);
+          const x = ch.get(key(tr(e.c) || SANS)); (x.cls ||= new Set()).add(tr(e.cl)); (x.ds ||= new Set()).add(e.d || "");
+        }
       }
-      const out = m => [...m.values()].map(x => ({ nom: x.nom, h: x.h, j: x.j.size }));
+      // nom affiché : client · chantier – n° du devis (quand le chantier n'a qu'un client / un devis ce mois-ci)
+      const lab = x => { if (!x.cls) return x.nom; const cl = x.cls.size === 1 ? [...x.cls][0] : "", d = x.ds.size === 1 ? [...x.ds][0] : ""; return chLab(cl, x.nom, d); };
+      const out = m => [...m.values()].map(x => ({ nom: x.nom, lab: lab(x), h: x.h, j: x.j.size }));
       return { pers: out(pers), ch: out(ch), total, days: new Set(docs.filter(d => this.hoursOf(d).length).map(d => d.date)).size };
     },
 
@@ -117,7 +124,7 @@
         const bl = this.blocks(d); if (!bl.length) continue;
         days.push({ date: d.date, blocks: bl });
         for (const b of bl) {
-          const c = chFull(b.c, b.d), k = key(c);
+          const c = chLab(b.cl, b.c, b.d), k = key(c);
           if (!ch.has(k)) ch.set(k, { nom: c, h: 0, j: new Set() });
           const x = ch.get(k); x.h += b.hours.length; x.j.add(d.date); total += b.hours.length;
         }
@@ -174,7 +181,7 @@
         <table class="pt-sum pt-pday"><thead><tr><th>Date</th><th>Horaires</th><th>Chantier</th><th>Travail effectué</th><th>Heures</th></tr></thead>
           <tbody>${p.days.length ? p.days.map(d => d.blocks.map((b, i) => `<tr class="${i ? "cont" : ""}">
               <td>${i ? "" : esc(cap(new Date(d.date + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })))}</td>
-              <td>${pad(b.from)}h – ${pad(b.to)}h</td><td>${esc(chFull(b.c, b.d))}</td><td>${esc(b.t)}</td><td class="b">${b.hours.length} h</td></tr>`).join("")).join("")
+              <td>${pad(b.from)}h – ${pad(b.to)}h</td><td>${esc(chLab(b.cl, b.c, b.d))}</td><td>${esc(b.t)}</td><td class="b">${b.hours.length} h</td></tr>`).join("")).join("")
             : `<tr><td colspan="5" class="empty">—</td></tr>`}</tbody></table>
         <h2>3. Total des heures du mois</h2>
         <div class="pt-total"><span>Total des heures de ${esc(nom)}</span><b>${p.total} h · ${joursL(p.nbJours)}</b></div>
@@ -521,8 +528,8 @@
       const table = (titre, col, list, vide, pers) => `<h2>${titre}</h2>
         <table class="pt-sum"><thead><tr><th>${col}</th><th>Heures totales</th><th>Jours</th></tr></thead>
         <tbody>${list.length ? list.map(x => click
-          ? `<tr class="click" ${pers ? "data-person" : "data-chantier"}="${esc(x.nom)}" title="Voir le détail de ${esc(x.nom)}"><td><span class="plink">${esc(x.nom)}</span><i class="go">Détail ›</i></td><td class="b">${H(x.h)}</td><td>${jours(x.j)}</td></tr>`
-          : `<tr><td>${esc(x.nom)}</td><td class="b">${H(x.h)}</td><td>${jours(x.j)}</td></tr>`).join("")
+          ? `<tr class="click" ${pers ? "data-person" : "data-chantier"}="${esc(x.nom)}" title="Voir le détail de ${esc(x.nom)}"><td><span class="plink">${esc(x.lab || x.nom)}</span><i class="go">Détail ›</i></td><td class="b">${H(x.h)}</td><td>${jours(x.j)}</td></tr>`
+          : `<tr><td>${esc(x.lab || x.nom)}</td><td class="b">${H(x.h)}</td><td>${jours(x.j)}</td></tr>`).join("")
           : `<tr><td colspan="3" class="empty">${vide}</td></tr>`}</tbody></table>`;
       return `<div class="pt-sheet pt-msheet" ${extra}>
             <div class="pt-title"><img src="${LOGO()}" alt="RSG"><div><b>POINTAGE MENSUEL</b><span>${frMonth(ym)}</span></div>${perBox(ym)}</div>
@@ -744,7 +751,7 @@
           : `<p class="small">Aucune heure pointée ce mois-ci.</p>`}
           <div class="row tot"><span>Total de ${esc(nom)}</span><small>${joursL(p.nbJours)}</small><b>${p.total} h</b></div></div>
         ${p.days.length ? `<div class="dv-card pt-mdet pt-mdays"><h3>Détail par jour</h3>${p.days.map(d => `<div class="pday">
-          <b>${esc(frShort(d.date))}</b>${d.blocks.map(b => `<div class="row"><span><em>${pad(b.from)}h – ${pad(b.to)}h</em> ${esc(chFull(b.c, b.d))}${b.t ? `<small> · ${esc(b.t)}</small>` : ""}</span><b>${b.hours.length} h</b></div>`).join("")}</div>`).join("")}</div>` : ""}
+          <b>${esc(frShort(d.date))}</b>${d.blocks.map(b => `<div class="row"><span><em>${pad(b.from)}h – ${pad(b.to)}h</em> ${esc(chLab(b.cl, b.c, b.d))}${b.t ? `<small> · ${esc(b.t)}</small>` : ""}</span><b>${b.hours.length} h</b></div>`).join("")}</div>`).join("")}</div>` : ""}
         <button class="btn big" data-mail="personne">Envoyer le récapitulatif de ${esc(nom)} en PDF</button>`;
     },
     chantierM() {
@@ -771,7 +778,7 @@
       if (this.person) return this.personM();
       const m = this.monthStats(this.month);
       const list = (titre, arr, vide, pers) => `<div class="dv-card pt-mdet"><h3>${titre}</h3>${arr.length
-        ? arr.map(x => `<button class="row click" ${pers ? "data-person" : "data-chantier"}="${esc(x.nom)}"><span>${esc(x.nom)}</span><small>${jours(x.j)}</small><b>${x.h} h</b><i>›</i></button>`).join("")
+        ? arr.map(x => `<button class="row click" ${pers ? "data-person" : "data-chantier"}="${esc(x.nom)}"><span>${esc(x.lab || x.nom)}</span><small>${jours(x.j)}</small><b>${x.h} h</b><i>›</i></button>`).join("")
         : `<p class="small">${vide}</p>`}</div>`;
       return `
         <div class="pt-mdate">
