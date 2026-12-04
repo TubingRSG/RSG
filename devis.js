@@ -161,7 +161,9 @@
       let w = PW - 20, h = w * canvas.height / canvas.width;
       if (h > PH - 20) { h = PH - 20; w = h * canvas.width / canvas.height; }
       pdf.setProperties({ title: o.title || `Devis ${d.numero}`, author: "RSG – Réalisations Soudures Générales" });
-      pdf.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG", (PW - w) / 2, (PH - h) / 2, w, h);
+      // devis, factures, avenants (page A4) : centrés comme avant ; les autres PDF (pointage, synthèses) : en haut de la page
+      const y = el.classList.contains("a4") || el.querySelector(":scope > .a4") ? (PH - h) / 2 : 10;
+      pdf.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG", (PW - w) / 2, y, w, h);
       return pdf.output("blob");
     } finally { holder.remove(); }
   }

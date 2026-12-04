@@ -241,3 +241,9 @@ body.pt-filling,body.pt-filling *{cursor:ns-resize!important;user-select:none}
 .pt-cpnew{display:flex;gap:8px}
 .pt-cpnew input{flex:1;min-width:0;height:44px;border:1.5px solid var(--line);border-radius:10px;padding:0 10px;font-size:16px;background:var(--bg);color:var(--ink)}
 .pt-cpbox [data-cpto].armed{background:#c00000;color:#fff;border-color:#c00000}
+/* Encadré mois / année en haut à droite des PDF du pointage */
+.pt-title .pt-per{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;border:3px solid #c00000;border-radius:10px;padding:5px 14px;min-width:130px;line-height:1.05;margin-left:14px}
+.pt-title .pt-per i{font-style:normal;font-size:13px;font-weight:700;color:#1a1a1a}
+.pt-title .pt-per span{font-size:21px;font-weight:800;text-transform:uppercase;letter-spacing:.03em;color:#c00000}
+.pt-title .pt-per b{font-size:30px;font-weight:800;color:#1a1a1a;letter-spacing:.02em}
+.pt-title > div:not(.pt-per){margin-left:auto}

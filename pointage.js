@@ -37,6 +37,12 @@
   // pour reconnaître un devis : sa première ligne (jamais le prix : d'autres personnes peuvent pointer)
   const devisDesc = d => { const l = tr(String(d.lignes?.find(x => tr(x.d))?.d || "").split("\n")[0]); return l.length > 70 ? l.slice(0, 68) + "…" : l; };
   const shortNum = d => d?.numero || "";
+  // encadré « mois + année » (et le jour pour le pointage journalier), bien visible en haut à droite des PDF
+  const perBox = (ym, iso) => { if (!ym) return ""; const dt = new Date((iso || ym + "-15") + "T12:00:00");
+    return `<div class="pt-per">${iso ? `<i>${esc(cap(dt.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric" })))}</i>` : ""}<span>${esc(dt.toLocaleDateString("fr-FR", { month: "long" }))}</span><b>${dt.getFullYear()}</b></div>`; };
+  // nom du chantier affiché et imprimé : toujours avec le numéro du devis relié (les pointages enregistrés ne changent pas)
+  const chFull = (c, id) => { const n = tr(c) || SANS, dv = id && store.get("devis", id);
+    return dv && dv.numero && !key(n).includes(key(dv.numero)) ? `${n} – ${dv.numero}` : n; };
   const matchDevis = (cl, c) => {
     if (!tr(c)) return null;
     const l = devisOf(cl), exact = l.find(d => key(chLabel(d)) === key(c) || key(d.numero) === key(c)); if (exact) return exact;
@@ -111,7 +117,7 @@
         const bl = this.blocks(d); if (!bl.length) continue;
         days.push({ date: d.date, blocks: bl });
         for (const b of bl) {
-          const c = b.c || SANS, k = key(c);
+          const c = chFull(b.c, b.d), k = key(c);
           if (!ch.has(k)) ch.set(k, { nom: c, h: 0, j: new Set() });
           const x = ch.get(k); x.h += b.hours.length; x.j.add(d.date); total += b.hours.length;
         }
@@ -141,7 +147,7 @@
       const c = this.chantierStats(ym, nom), fr = iso => new Date(iso + "T12:00:00").toLocaleDateString("fr-FR");
       const per = ym ? frMonth(ym) : "Depuis le début du chantier";
       return `<div class="pt-sheet pt-msheet" ${extra}>
-        <div class="pt-title"><img src="${LOGO()}" alt="RSG"><div><b>SYNTHÈSE CHANTIER</b><span>${esc(nom)} · ${per}</span></div></div>
+        <div class="pt-title"><img src="${LOGO()}" alt="RSG"><div><b>SYNTHÈSE CHANTIER</b><span>${esc(nom)} · ${per}</span></div>${perBox(ym)}</div>
         <h2>1. Heures par personne</h2>
         <table class="pt-sum"><thead><tr><th>Personne</th><th>Heures totales</th><th>Jours</th></tr></thead>
           <tbody>${c.pers.length ? c.pers.map(x => `<tr><td>${esc(x.nom)}</td><td class="b">${H(x.h)}</td><td>${jours(x.j)}</td></tr>`).join("")
@@ -159,7 +165,7 @@
     personSheet(ym, nom, extra = "") {
       const p = this.personStats(ym, nom);
       return `<div class="pt-sheet pt-msheet" ${extra}>
-        <div class="pt-title"><img src="${LOGO()}" alt="RSG"><div><b>RÉCAPITULATIF DES HEURES</b><span>${esc(nom)} · ${frMonth(ym)} · ${p.total} h · ${joursL(p.nbJours)}</span></div></div>
+        <div class="pt-title"><img src="${LOGO()}" alt="RSG"><div><b>RÉCAPITULATIF DES HEURES</b><span>${esc(nom)} · ${frMonth(ym)} · ${p.total} h · ${joursL(p.nbJours)}</span></div>${perBox(ym)}</div>
         <h2>1. Heures par chantier</h2>
         <table class="pt-sum"><thead><tr><th>Chantier</th><th>Heures totales</th><th>Jours</th></tr></thead>
           <tbody>${p.ch.length ? p.ch.map(x => `<tr><td>${esc(x.nom)}</td><td class="b">${H(x.h)}</td><td>${jours(x.j)}</td></tr>`).join("")
@@ -168,7 +174,7 @@
         <table class="pt-sum pt-pday"><thead><tr><th>Date</th><th>Horaires</th><th>Chantier</th><th>Travail effectué</th><th>Heures</th></tr></thead>
           <tbody>${p.days.length ? p.days.map(d => d.blocks.map((b, i) => `<tr class="${i ? "cont" : ""}">
               <td>${i ? "" : esc(cap(new Date(d.date + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })))}</td>
-              <td>${pad(b.from)}h – ${pad(b.to)}h</td><td>${esc(b.c || SANS)}</td><td>${esc(b.t)}</td><td class="b">${b.hours.length} h</td></tr>`).join("")).join("")
+              <td>${pad(b.from)}h – ${pad(b.to)}h</td><td>${esc(chFull(b.c, b.d))}</td><td>${esc(b.t)}</td><td class="b">${b.hours.length} h</td></tr>`).join("")).join("")
             : `<tr><td colspan="5" class="empty">—</td></tr>`}</tbody></table>
         <h2>3. Total des heures du mois</h2>
         <div class="pt-total"><span>Total des heures de ${esc(nom)}</span><b>${p.total} h · ${joursL(p.nbJours)}</b></div>
@@ -519,7 +525,7 @@
           : `<tr><td>${esc(x.nom)}</td><td class="b">${H(x.h)}</td><td>${jours(x.j)}</td></tr>`).join("")
           : `<tr><td colspan="3" class="empty">${vide}</td></tr>`}</tbody></table>`;
       return `<div class="pt-sheet pt-msheet" ${extra}>
-            <div class="pt-title"><img src="${LOGO()}" alt="RSG"><div><b>POINTAGE MENSUEL</b><span>${frMonth(ym)}</span></div></div>
+            <div class="pt-title"><img src="${LOGO()}" alt="RSG"><div><b>POINTAGE MENSUEL</b><span>${frMonth(ym)}</span></div>${perBox(ym)}</div>
             ${table("1. Heures totales par personne", "Personne", m.pers, "Aucune heure pointée ce mois-ci.", true)}
             ${click && m.pers.length ? `<p class="pt-note noprint">Cliquez sur le nom d'une personne pour voir ses heures sur chaque chantier.</p>` : ""}
             ${table("2. Heures totales réalisées par chantier", "Chantier", m.ch, "Aucun chantier ce mois-ci.")}
@@ -532,14 +538,14 @@
     dayHtml(date) {
       const docs = this.day(date);
       return `<div class="pt pt-pdf"><div class="pt-sheet" style="width:1120px">
-        <div class="pt-title"><img src="${LOGO()}" alt="RSG"><div><b>POINTAGE JOURNALIER</b><span>${frLong(date)}</span></div></div>
+        <div class="pt-title"><img src="${LOGO()}" alt="RSG"><div><b>POINTAGE JOURNALIER</b><span>${frLong(date)}</span></div>${perBox(date.slice(0, 7), date)}</div>
         <table class="pt-grid">
           <colgroup><col class="hcol">${"<col class=\"kc\"><col class=\"cc\"><col class=\"tc\">".repeat(NB)}</colgroup>
           <thead><tr><th rowspan="2" class="hcell">Heure</th><th colspan="3" class="p0">RSG</th>
             ${[1, 2, 3].map(s => `<th colspan="3" class="pn">${esc(this.name(docs[s]) || "")}</th>`).join("")}</tr>
             <tr>${"<th class=\"kh\">Client</th><th>Chantier</th><th>Travail effectué</th>".repeat(NB)}</tr></thead>
           <tbody>${HOURS.map(h => `<tr class="${h < 6 || h > 20 ? "night" : ""}"><th>${hr(h)}</th>${docs.map(d => { const e = d.h?.[h], on = filled(e) ? " on" : "";
-            return `<td class="k${on}">${esc(tr(e?.cl))}</td><td class="c${on}">${esc(tr(e?.c))}</td><td class="t${on}">${esc(tr(e?.t))}</td>`; }).join("")}</tr>`).join("")}</tbody>
+            return `<td class="k${on}">${esc(tr(e?.cl))}</td><td class="c${on}">${esc(tr(e?.c) ? chFull(e.c, e.d) : "")}</td><td class="t${on}">${esc(tr(e?.t))}</td>`; }).join("")}</tr>`).join("")}</tbody>
         </table>
         <table class="pt-det">${this.detailInner(date)}</table>
         <div class="pt-sign">Signature :</div>
@@ -703,7 +709,7 @@
           <div class="pt-ph"><span class="av${s ? "" : " rsg"}">${s ? esc(initials(this.label(d))) : "RSG"}</span><b>${esc(this.label(d))}</b><em>${per[s]} h</em></div>
           ${bl.map(b => `<div class="pt-blkrow"><button class="pt-blk" data-blk="${s}|${b.hours.join(",")}">
             <span class="hrs">${pad(b.from)}h – ${pad(b.to)}h</span>
-            <span class="what">${b.cl ? `<em class="pt-cl">${esc(b.cl)}${b.d && store.get("devis", b.d) ? ` <i class="pt-lk">devis ${esc(shortNum(store.get("devis", b.d)))}</i>` : ""}</em>` : ""}<b>${esc(b.c || SANS)}</b>${b.t ? `<small>${esc(b.t)}</small>` : ""}</span>
+            <span class="what">${b.cl ? `<em class="pt-cl">${esc(b.cl)}${b.d && store.get("devis", b.d) ? ` <i class="pt-lk">devis</i>` : ""}</em>` : ""}<b>${esc(chFull(b.c, b.d))}</b>${b.t ? `<small>${esc(b.t)}</small>` : ""}</span>
             <i>${b.hours.length} h</i></button>
             <button class="pt-trash" data-del="${s}|${b.hours.join(",")}" aria-label="Supprimer ce pointage"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg><span>Supprimer ?</span></button></div>`).join("")}
         ${s === 0 ? this.copyBoxM(docs) : ""}
@@ -738,7 +744,7 @@
           : `<p class="small">Aucune heure pointée ce mois-ci.</p>`}
           <div class="row tot"><span>Total de ${esc(nom)}</span><small>${joursL(p.nbJours)}</small><b>${p.total} h</b></div></div>
         ${p.days.length ? `<div class="dv-card pt-mdet pt-mdays"><h3>Détail par jour</h3>${p.days.map(d => `<div class="pday">
-          <b>${esc(frShort(d.date))}</b>${d.blocks.map(b => `<div class="row"><span><em>${pad(b.from)}h – ${pad(b.to)}h</em> ${esc(b.c || SANS)}${b.t ? `<small> · ${esc(b.t)}</small>` : ""}</span><b>${b.hours.length} h</b></div>`).join("")}</div>`).join("")}</div>` : ""}
+          <b>${esc(frShort(d.date))}</b>${d.blocks.map(b => `<div class="row"><span><em>${pad(b.from)}h – ${pad(b.to)}h</em> ${esc(chFull(b.c, b.d))}${b.t ? `<small> · ${esc(b.t)}</small>` : ""}</span><b>${b.hours.length} h</b></div>`).join("")}</div>`).join("")}</div>` : ""}
         <button class="btn big" data-mail="personne">Envoyer le récapitulatif de ${esc(nom)} en PDF</button>`;
     },
     chantierM() {
