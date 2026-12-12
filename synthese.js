@@ -74,6 +74,7 @@
     const c = conf(nom);
     if (c && c.devisId !== undefined) return { id: c.devisId || null, auto: false };
     const p = devisFromPointage(nom); if (p) return { id: p, auto: false, pointage: true };
+    const byNum = store.list("devis").find(d => d.numero && key(nom).includes(key(d.numero))); if (byNum) return { id: byNum.id, auto: false };
     return { id: guessDevis(nom), auto: true };
   }
 
@@ -115,7 +116,8 @@
       enc: !!c.encaisse, encLe: c.encaisse ? (c.encaisseLe || null) : null,
       // nom affiché : toujours avec le numéro du devis lié (le chantier reste rangé sous son nom pointé)
       label: dv && !key(nom).includes(key(dv.numero)) ? `${nom} – ${dv.numero}` : nom,
-      orphelin: !temps.total,                       // plus aucune heure pointée : ancien nom de chantier
+      orphelin: isOrphan(nom, dv?.id, temps.total),  // ancien nom de chantier (doublon) ; un devis vendu sans heures n'en est pas un
+      vendu: !!dv && devisVendus().some(d => d.id === dv.id),
       rsgJour: net != null && rsg?.j ? r2(net / rsg.j) : null, rsgHeure: net != null && rsg?.h ? r2(net / rsg.h) : null,
       marge: net != null && prix ? Math.round(net / prix * 1000) / 10 : null };
   }
@@ -126,11 +128,33 @@
     for (const c of (P()?.allChantiers ? P().allChantiers() : [])) add(c.nom);
     for (const p of store.list("compta")) add(p.chantier);
     for (const c of store.list(COL)) if (c.id !== TAUX_ID && c.id !== TARIFS_ID) add(c.nom);
+    // devis acceptés ou déjà facturés : toujours dans la liste, même sans heures pointées
+    const linked = new Set([...m.values()].map(n => linkedDevis(n).id).filter(Boolean));
+    for (const d of devisVendus()) if (!linked.has(d.id)) { const ref = tr(d.client?.ref); add(ref ? `${ref} – ${d.numero}` : d.numero); }
+    return [...m.values()];
+  }
+  function devisVendus() {
+    const fac = new Set(store.list("factures").map(f => f.devisId).filter(Boolean));
+    return store.list("devis").filter(d => d.statut !== "refuse" && (d.statut === "accepte" || fac.has(d.id)));
+  }
+  // vrai doublon : aucune heure, et soit pas de devis, soit son devis est déjà suivi par un autre chantier qui a des heures
+  function isOrphan(nom, dvId, hours) {
+    if (hours) return false;
+    if (!dvId || !devisVendus().some(d => d.id === dvId)) return true;
+    return chantiers0().some(n => key(n) !== key(nom) && linkedDevis(n).id === dvId && (P()?.chantierStats ? P().chantierStats(null, n).total : 0));
+  }
+  function chantiers0() {
+    const m = new Map(), add = n => { const k = key(n); if (k && n !== SANS && !m.has(k)) m.set(k, tr(n)); };
+    for (const c of (P()?.allChantiers ? P().allChantiers() : [])) add(c.nom);
+    for (const p of store.list("compta")) add(p.chantier);
+    for (const c of store.list(COL)) if (c.id !== TAUX_ID && c.id !== TARIFS_ID) add(c.nom);
     return [...m.values()];
   }
   function activeIn(nom, ym) {
     const t = P()?.chantierStats ? P().chantierStats(ym, nom).total : 0;
-    return t > 0 || store.list("compta").some(p => key(p.chantier) === key(nom) && String(p.date || "").startsWith(ym));
+    if (t > 0 || store.list("compta").some(p => key(p.chantier) === key(nom) && String(p.date || "").startsWith(ym))) return true;
+    const id = linkedDevis(nom).id; if (!id) return false;
+    return store.list("factures").some(f => f.devisId === id && String(f.date || "").startsWith(ym));
   }
   function lastDate(nom) {
     const s = P()?.chantierStats ? P().chantierStats(null, nom).last || "" : "";
@@ -171,7 +195,7 @@
         </div>`;
       const rows = list.length ? list.map(s => this.row(s)).join("")
         : `<div class="dv-card cp-empty"><b>Aucun chantier ${this.scope === "tout" ? "" : "en " + frMonth(this.ym).toLowerCase()}.</b><span>Un chantier apparaît ici dès qu'il a des heures au pointage ou une facture / un ticket à son nom.</span></div>`;
-      const orph = all.filter(n => !(P()?.chantierStats ? P().chantierStats(null, n).total : 0));
+      const orph = all.filter(n => { const id = linkedDevis(n).id; return isOrphan(n, id, P()?.chantierStats ? P().chantierStats(null, n).total : 0); });
       const mois = this.scope === "mois" ? this.monthBox(all) : orph.length ? `<div class="sy-orphbar"><b>${orph.length} chantier${orph.length > 1 ? "s" : ""} sans heures pointées</b><span>Anciens noms : ouvrez-les pour transférer leurs réglages et factures vers le bon chantier, ou pour les supprimer.</span></div>` : "";
       const hint = this.scope === "mois" ? `<p class="sy-hint">Chantiers travaillés ou avec des achats ce mois-ci. Les chiffres sont ceux du chantier entier, depuis le début.</p>` : "";
       if (m) return head + mois + hint + `<div class="sy-list">${rows}</div>`;
@@ -200,7 +224,7 @@
       const on = !mobile() && key(s.nom) === key(this.open);
       const res = s.net != null ? `<em class="${s.net < 0 ? "neg" : "pos"}">${money(s.net)}</em>` : s.prix == null ? `<em class="todo">Prix ?</em>` : `<em class="todo">À répartir</em>`;
       return `<button class="sy-row ${on ? "on" : ""}" data-sy-open="${esc(s.nom)}">
-        <span class="n"><b><i class="sy-dot ${s.enc ? "ok" : "no"}" title="${s.enc ? "Encaissé" : "Non encaissé"}"></i>${esc(s.label)}</b><small>${s.temps.total ? `${h(s.temps.total)} · ${j(s.temps.nbJours)}` : `<i class="sy-old">sans heures</i>`}${s.prix != null ? " · vendu " + money(s.prix) : ""}</small></span>
+        <span class="n"><b><i class="sy-dot ${s.enc ? "ok" : "no"}" title="${s.enc ? "Encaissé" : "Non encaissé"}"></i>${esc(s.label)}</b><small>${s.temps.total ? `${h(s.temps.total)} · ${j(s.temps.nbJours)}` : s.orphelin ? `<i class="sy-old">sans heures</i>` : `<i class="sy-new">${s.facts.length ? "facturé" : "devis accepté"}, pas d'heures</i>`}${s.prix != null ? " · vendu " + money(s.prix) : ""}</small></span>
         ${res}<i>›</i></button>`;
     },
 

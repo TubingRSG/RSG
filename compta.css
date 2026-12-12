@@ -272,3 +272,4 @@ em.pos{color:var(--ok)} em.neg{color:var(--zero)} em.todo{color:var(--muted);fon
 .sy-orph .btn{align-self:flex-start}
 .sy-orph .btn.danger.armed{background:var(--zero);color:#fff}
 .sy-orph .btn:disabled{opacity:.45}
+.sy-new{font-style:normal;font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:.04em;background:#2b6fd6;color:#fff;border-radius:4px;padding:1px 5px}

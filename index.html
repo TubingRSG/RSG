@@ -13,19 +13,21 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<link rel="stylesheet" href="devis.css?v=26">
-<script src="devis.js?v=26"></script>
-<link rel="stylesheet" href="pointage.css?v=26">
-<script src="pointage.js?v=26"></script>
-<link rel="stylesheet" href="factures.css?v=26">
-<script src="factures.js?v=26"></script>
-<script src="avenants.js?v=26"></script>
-<link rel="stylesheet" href="compta.css?v=26">
-<script src="compta.js?v=26"></script>
-<script src="synthese.js?v=26"></script>
-<script src="annuel.js?v=26"></script>
-<link rel="stylesheet" href="fonctions.css?v=26">
-<script src="fonctions.js?v=26"></script>
+<link rel="stylesheet" href="devis.css?v=28">
+<script src="devis.js?v=28"></script>
+<link rel="stylesheet" href="pointage.css?v=28">
+<script src="pointage.js?v=28"></script>
+<link rel="stylesheet" href="factures.css?v=28">
+<script src="factures.js?v=28"></script>
+<script src="avenants.js?v=28"></script>
+<link rel="stylesheet" href="compta.css?v=28">
+<script src="compta.js?v=28"></script>
+<script src="synthese.js?v=28"></script>
+<script src="annuel.js?v=28"></script>
+<link rel="stylesheet" href="fonctions.css?v=28">
+<script src="fonctions.js?v=28"></script>
+<link rel="stylesheet" href="verrou.css?v=28">
+<script src="verrou.js?v=28"></script>
 <style>
 /* RSG : bandeau noir du logo + barre d'onglets ; chaque onglet occupe la zone principale. */
 :root{
@@ -249,6 +251,11 @@ details[open] summary{margin-bottom:10px}
   </div>
   <div class="qrbox" id="qr"></div>
   <p class="small">Sur le téléphone, ajoutez ensuite RSG à l'écran d'accueil : dans Chrome, ⋮ → <b>Ajouter à l'écran d'accueil</b>.</p>
+  <div class="lk-set">
+    <b>Schéma de verrouillage</b>
+    <p class="small" id="lkSetTxt">Protège Création de devis, Création de facture, Comptabilité et la sauvegarde PDF.</p>
+    <div class="lk-setbtns"><button class="btn" id="lkChange">Créer le schéma</button><button class="btn" id="lkLockNow">Verrouiller maintenant</button></div>
+  </div>
   <div class="bk">
     <b>Sauvegarde en PDF</b>
     <p class="small">Crée un seul fichier ZIP avec tous les documents en PDF, rangés dans un dossier par onglet. Il s'enregistre dans Téléchargements.</p>
@@ -650,9 +657,10 @@ const fonctions = window.fonctionsTab;
 const TABS = [pointage, fonctions, barres, devis, factures, compta];   // les prochains onglets s'ajouteront ici
 let current = null;
 function showTab(id) {
-  const t = TABS.find(x => x.id === id) || TABS[0];
+  const t0 = TABS.find(x => x.id === id) || TABS[0];
+  const t = window.RSGLock?.needs(t0) ? window.RSGLock.gate(t0) : t0;     // onglet protégé par le schéma
   current = t;
-  $("#tabs").innerHTML = TABS.map(x => `<button class="tab" role="tab" aria-selected="${x === t}" data-tab="${x.id}">${esc(x.title)}${x.soon ? '<span class="soon">bientôt</span>' : ""}</button>`).join("");
+  $("#tabs").innerHTML = TABS.map(x => `<button class="tab" role="tab" aria-selected="${x.id === t.id}" data-tab="${x.id}">${esc(x.title)}${x.soon ? '<span class="soon">bientôt</span>' : ""}</button>`).join("");
   t.mount($("#main"));
   try { $("#tabs .tab[aria-selected=\"true\"]")?.scrollIntoView({ inline: "nearest", block: "nearest" }); } catch {}
   try { localStorage.setItem("rsg-tab", t.id); } catch {}
@@ -678,6 +686,8 @@ $("#settingsBtn").onclick = () => {
     $("#qrHelp").textContent = "Ouvrez RSG depuis son adresse en ligne pour afficher le code à scanner.";
   }
   bkFill();
+  const L = window.RSGLock;
+  if (L) { $("#lkChange").textContent = L.configured() ? "Changer le schéma" : "Créer le schéma"; $("#lkLockNow").hidden = !L.configured(); }
   $("#info").showModal();
 };
 /* ---------- Sauvegarde PDF : chaque onglet qui sait se mettre en PDF (exportPdf) apparaît ici tout seul ---------- */
@@ -691,10 +701,17 @@ function bkPeriod(v) {
   if (v === "annee") return { from: t.slice(0, 4) + "-01-01", to: t.slice(0, 4) + "-12-31" };
   return null;
 }
+$("#lkChange").onclick = async () => {
+  const L = window.RSGLock; if (!L || !canEdit()) return;
+  $("#info").close();
+  await L.ask(L.configured() ? "Changer le schéma" : "Créer votre schéma", L.configured() ? "change" : "create");
+};
+$("#lkLockNow").onclick = () => { window.RSGLock?.lock(); $("#info").close(); toast("Verrouillé"); if (window.RSGLock?.PROTECT.includes(current?.id)) showTab(current.id); };
 $("#bkGo").onclick = async () => {
   if (!window.JSZip || !window.html2canvas || !window.jspdf) return toast("Les outils PDF ne sont pas chargés : ouvrez RSG une fois avec Internet.");
   const ids = [...document.querySelectorAll("#bkTabs input:checked")].map(i => i.value);
   if (!ids.length) return toast("Cochez au moins un onglet.");
+  if (window.RSGLock && ids.some(id => window.RSGLock.PROTECT.includes(id)) && !(await window.RSGLock.ask("Sauvegarde PDF"))) return;
   const p = bkPeriod($("#bkPeriod").value);
   const jobs = TABS.filter(t => t.exportPdf && ids.includes(t.id)).flatMap(t => t.exportPdf(p));
   if (!jobs.length) return toast("Aucun document sur cette période.");

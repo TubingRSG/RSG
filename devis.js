@@ -298,7 +298,7 @@
   const tab = {
     id: "devis",
     title: "Création de devis",
-    collections: ["devis", "clients"],
+    collections: ["devis", "clients", "verrou"],
     el: null, mode: null,
     // PC
     selId: null, draft: null, dirty: false, saving: false, timer: null, q: "",
