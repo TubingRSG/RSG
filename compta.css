@@ -103,6 +103,8 @@ dialog.cp-dlg{width:min(620px,calc(100vw - 16px));max-height:calc(100vh - 16px)}
 /* ===== Comptabilité › Synthèse (rentabilité des chantiers) ===== */
 .sy{display:flex;flex-direction:column;gap:12px}
 .sy-bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.sy-year{display:flex;align-items:center;gap:6px;font-weight:600}
+.sy-year select{height:40px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--surface);font:inherit;font-weight:600}
 .sy-scope{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .sy-scope button{border:0;background:var(--surface);height:40px;padding:0 14px;font-weight:600}
 .sy-scope button.on{background:var(--brand);color:#fff}
@@ -273,3 +275,18 @@ em.pos{color:var(--ok)} em.neg{color:var(--zero)} em.todo{color:var(--muted);fon
 .sy-orph .btn.danger.armed{background:var(--zero);color:#fff}
 .sy-orph .btn:disabled{opacity:.45}
 .sy-new{font-style:normal;font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:.04em;background:#2b6fd6;color:#fff;border-radius:4px;padding:1px 5px}
+
+/* ===== Livre des recettes ===== */
+.rc-t td,.rc-t th{text-align:left}
+.rc-t td.b{text-align:right;white-space:nowrap}
+.rc-t select,.rc-card select,.sy-paie select{height:36px;border:1px solid var(--line);border-radius:8px;padding:0 8px;background:var(--surface);font:inherit}
+.rc select.todo,.sy-paie select.todo{border-color:#e0a100;background:#fff8e1}
+.rc-dv{border:0;background:none;padding:0;color:var(--brand);font:inherit;font-weight:600;cursor:pointer;text-decoration:underline}
+.rc .todo{color:#b26a00;font-style:italic}
+.rc-card{display:flex;flex-direction:column;gap:8px;padding:12px 14px}
+.rc-top,.rc-mid{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.rc-top em{font-style:normal;font-weight:700}
+.rc-card select{width:100%}
+.rc-tot{margin:0 0 4px}
+.sy-paie{display:flex;align-items:center;gap:6px}
+.rc-pt td,.rc-pt th{text-align:left}

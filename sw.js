@@ -1,7 +1,7 @@
 // RSG — garde l'application sur l'appareil pour qu'elle s'ouvre même sans Internet.
 // Les données, elles, viennent de la base (ou de la dernière copie gardée par l'application).
-const CACHE = "rsg-v28";
-const SHELL = ["./", "./index.html", "./logo.png", "./favicon.ico", "./icon-192.png", "./icon-512.png", "./manifest.json", "./devis.js?v=28", "./devis.css?v=28", "./logo-devis.png", "./pointage.js?v=28", "./pointage.css?v=28", "./factures.js?v=28", "./factures.css?v=28", "./avenants.js?v=28", "./compta.js?v=28", "./compta.css?v=28", "./synthese.js?v=28", "./annuel.js?v=28", "./fonctions.js?v=28", "./fonctions.css?v=28", "./verrou.js?v=28", "./verrou.css?v=28"];
+const CACHE = "rsg-v30";
+const SHELL = ["./", "./index.html", "./logo.png", "./favicon.ico", "./icon-192.png", "./icon-512.png", "./manifest.json", "./devis.js?v=30", "./devis.css?v=30", "./logo-devis.png", "./pointage.js?v=30", "./pointage.css?v=30", "./factures.js?v=30", "./factures.css?v=30", "./avenants.js?v=30", "./compta.js?v=30", "./compta.css?v=30", "./synthese.js?v=30", "./annuel.js?v=30", "./recettes.js?v=30", "./fonctions.js?v=30", "./fonctions.css?v=30", "./verrou.js?v=30", "./verrou.css?v=30"];
 const LIBS = [
   "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js",
   "https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js",

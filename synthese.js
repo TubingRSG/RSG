@@ -156,6 +156,14 @@
     const id = linkedDevis(nom).id; if (!id) return false;
     return store.list("factures").some(f => f.devisId === id && String(f.date || "").startsWith(ym));
   }
+  // année d'un chantier : date du devis lié, sinon premier jour pointé ou premier achat
+  function yearOf(nom) {
+    const d = linkedDevis(nom); if (d?.date) return String(d.date).slice(0, 4);
+    const f = P()?.chantierStats ? P().chantierStats(null, nom).first || "" : "";
+    const a = store.list("compta").filter(p => key(p.chantier) === key(nom)).map(p => p.date || "").filter(Boolean).sort()[0] || "";
+    const x = [f, a].filter(Boolean).sort()[0] || "";
+    return x ? x.slice(0, 4) : isoToday().slice(0, 4);
+  }
   function lastDate(nom) {
     const s = P()?.chantierStats ? P().chantierStats(null, nom).last || "" : "";
     const a = store.list("compta").filter(p => key(p.chantier) === key(nom)).map(p => p.date || "").sort().at(-1) || "";
@@ -174,27 +182,31 @@
 
   /* ----------------------------- affichage ----------------------------- */
   const S = {
-    ym: null, scope: "mois", open: null,
+    ym: null, scope: "mois", open: null, year: null,
 
     html(tab) {
       this.ym ||= isoToday().slice(0, 7);
+      this.year ||= isoToday().slice(0, 4);
+      if (this.year !== "all" && this.ym.slice(0, 4) !== this.year) this.ym = this.year + this.ym.slice(4);
       const m = mobile();
       if (m && this.open) return this.detail(this.open, true);
-      const all = chantiers(), list = (this.scope === "tout" ? all : all.filter(n => activeIn(n, this.ym)))
+      const all = chantiers(), years = [...new Set([isoToday().slice(0, 4), ...all.map(yearOf)])].sort().reverse();
+      const list = (this.scope === "tout" ? all.filter(n => this.year === "all" || yearOf(n) === this.year) : all.filter(n => activeIn(n, this.ym)))
         .map(n => stats(n)).sort((a, b) => lastDate(b.nom).localeCompare(lastDate(a.nom)) || a.nom.localeCompare(b.nom, "fr"));
       if (!m && (!this.open || !list.some(s => key(s.nom) === key(this.open)))) this.open = list[0]?.nom || null;
       const t = taux();
       const head = `<div class="sy-bar">
           <div class="cp-mnav">
             <button class="btn" data-sy-mnav="-1" aria-label="Mois précédent" ${this.scope === "tout" ? "disabled" : ""}>‹</button>
-            <b>${this.scope === "tout" ? "Tous les chantiers" : frMonth(this.ym)}</b>
+            <b>${this.scope === "tout" ? (this.year === "all" ? "Tous les chantiers" : "Chantiers " + this.year) : frMonth(this.ym)}</b>
             <button class="btn" data-sy-mnav="1" aria-label="Mois suivant" ${this.scope === "tout" ? "disabled" : ""}>›</button>
           </div>
+          <label class="sy-year"><span>Année</span><select data-sy-year aria-label="Année des chantiers">${years.map(y => `<option value="${y}" ${this.year === y ? "selected" : ""}>${y}</option>`).join("")}<option value="all" ${this.year === "all" ? "selected" : ""}>Toutes</option></select></label>
           <div class="sy-scope"><button data-sy-scope="mois" class="${this.scope === "mois" ? "on" : ""}">Par mois</button><button data-sy-scope="tout" class="${this.scope === "tout" ? "on" : ""}">Tous</button></div>
           <div class="sy-taux">Charges sociales : revente <input data-sy-taux="vente" inputmode="decimal" value="${inp(t.vente)}" aria-label="Taux revente"> % · prestation <input data-sy-taux="presta" inputmode="decimal" value="${inp(t.presta)}" aria-label="Taux prestation"> %</div>
         </div>`;
       const rows = list.length ? list.map(s => this.row(s)).join("")
-        : `<div class="dv-card cp-empty"><b>Aucun chantier ${this.scope === "tout" ? "" : "en " + frMonth(this.ym).toLowerCase()}.</b><span>Un chantier apparaît ici dès qu'il a des heures au pointage ou une facture / un ticket à son nom.</span></div>`;
+        : `<div class="dv-card cp-empty"><b>Aucun chantier ${this.scope === "tout" ? (this.year === "all" ? "" : "en " + this.year) : "en " + frMonth(this.ym).toLowerCase()}.</b><span>Un chantier apparaît ici dès qu'il a des heures au pointage ou une facture / un ticket à son nom.</span></div>`;
       const orph = all.filter(n => { const id = linkedDevis(n).id; return isOrphan(n, id, P()?.chantierStats ? P().chantierStats(null, n).total : 0); });
       const mois = this.scope === "mois" ? this.monthBox(all) : orph.length ? `<div class="sy-orphbar"><b>${orph.length} chantier${orph.length > 1 ? "s" : ""} sans heures pointées</b><span>Anciens noms : ouvrez-les pour transférer leurs réglages et factures vers le bon chantier, ou pour les supprimer.</span></div>` : "";
       const hint = this.scope === "mois" ? `<p class="sy-hint">Chantiers travaillés ou avec des achats ce mois-ci. Les chiffres sont ceux du chantier entier, depuis le début.</p>` : "";
@@ -321,7 +333,7 @@
       try {
         const src = store.get(COL, idOf(from)), dst = store.get(COL, idOf(to)) || {}, p = {};
         if (src) {                                   // le chantier gardé garde ses propres réglages ; on complète seulement ce qui manque
-          for (const k of ["devisId", "prix", "vente", "presta", "encaisse", "encaisseLe"]) if (dst[k] === undefined && src[k] !== undefined) p[k] = src[k];
+          for (const k of ["devisId", "prix", "vente", "presta", "encaisse", "encaisseLe", "paiement"]) if (dst[k] === undefined && src[k] !== undefined) p[k] = src[k];
           if (src.couts) p.couts = { ...src.couts, ...(dst.couts || {}) };
           if (Object.keys(p).length) await saveConf(to, p);
         }
@@ -346,6 +358,7 @@
       return `<div class="sy-enc ${s.enc ? "ok" : "no"}">
         <button class="sy-encbtn" data-sy-enc="${esc(s.nom)}" aria-pressed="${s.enc}"><i class="sy-dot ${s.enc ? "ok" : "no"}"></i>${s.enc ? "Encaissé" : "Non encaissé"}<small>${s.enc ? "toucher si ce n'est pas encore encaissé" : "toucher quand c'est encaissé"}</small></button>
         ${s.enc ? `<label>le <input type="date" data-sy-encle="${esc(s.nom)}" value="${esc(s.encLe || "")}"></label>` : ""}
+        ${s.enc && window.comptaRecettes ? `<label class="sy-paie">par ${window.comptaRecettes.modeSel(s.nom, s.c.paiement || "")}</label>` : ""}
       </div>`;
     },
     async toggleEnc(nom, tab) {
@@ -410,13 +423,14 @@
     // Sauvegarde (Réglages) : une synthèse par chantier qui a un prix vendu
     exportJobs(p) {
       return chantiers().filter(n => { const d = lastDate(n); return stats(n).prix != null && (!p || (d >= p.from && d <= p.to)); })
-        .map(n => ({ path: "Comptabilité/Synthèses chantiers/" + this.pdfName(n), make: () => window.devisKit.makePDF({}, { html: this.sheet(n), title: `Synthèse chantier ${n}` }) }));
+        .map(n => ({ path: "Comptabilité/Synthèses chantiers/" + this.pdfName(n), make: () => window.devisKit.makePDF({}, { html: this.sheet(n), title: `Synthèse chantier ${n}` }) }))
+        .concat(window.comptaRecettes?.exportJobs ? window.comptaRecettes.exportJobs(p) : []);
     },
 
     /* ----------------------------- événements ----------------------------- */
     onClick(e, tab) {
       const t = e.target;
-      const mn = t.closest("[data-sy-mnav]"); if (mn) { this.ym = addMonths(this.ym, +mn.dataset.syMnav); this.open = mobile() ? null : this.open; return tab.render(); }
+      const mn = t.closest("[data-sy-mnav]"); if (mn) { this.ym = addMonths(this.ym, +mn.dataset.syMnav); if (this.year !== "all") this.year = this.ym.slice(0, 4); this.open = mobile() ? null : this.open; return tab.render(); }
       const sc = t.closest("[data-sy-scope]"); if (sc) { this.scope = sc.dataset.syScope; return tab.render(); }
       const op = t.closest("[data-sy-open]"); if (op) { this.open = op.dataset.syOpen; if (mobile()) window.scrollTo(0, 0); return tab.render(); }
       if (t.closest("[data-sy-back]")) { this.open = null; return tab.render(); }
@@ -440,6 +454,8 @@
     async onChange(e, tab) {
       const t = e.target;
       if (t.matches("[data-sy-devis]")) { await saveConf(this.open, { devisId: t.value || "" }); return tab.render(true); }
+      if (t.matches("[data-rc-mode]")) return window.comptaRecettes.onChange(e, tab);
+      if (t.matches("[data-sy-year]")) { this.year = t.value; this.open = mobile() ? null : this.open; return tab.render(); }
       if (t.matches("[data-sy-prix]")) { const v = num(t.value), s = stats(this.open); await saveConf(this.open, { prix: v != null && v === s.calcPrix ? null : v }); return tab.render(true); }
       if (t.matches("[data-sy-part]")) {
         const s = stats(this.open), k = t.dataset.syPart, o = k === "vente" ? "presta" : "vente", v = num(t.value);

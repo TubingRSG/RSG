@@ -158,7 +158,7 @@
       if (!this.bound) {
         this.bound = true;
         el.addEventListener("click", e => current === this && this.onClick(e));
-        el.addEventListener("change", e => current === this && this.sub !== "pieces" && window.comptaSynthese.onChange(e, this));
+        el.addEventListener("change", e => current === this && this.sub !== "pieces" && (this.sub === "recettes" ? window.comptaRecettes.onChange(e, this) : window.comptaSynthese.onChange(e, this)));
         el.addEventListener("keydown", e => current === this && this.sub !== "pieces" && window.comptaSynthese.onKey(e));
       }
       this.ensureDialog();
@@ -169,17 +169,17 @@
     subtabs() {
       const b = (id, l, s) => `<button role="tab" aria-selected="${this.sub === id}" class="${this.sub === id ? "on" : ""}" data-sub="${id}"><span class="l">${l}</span><span class="s">${s}</span></button>`;
       return `<div class="cp-subtabs" role="tablist" aria-label="Comptabilité">
-          ${b("pieces", "Factures / tickets", "Factures")}${b("synthese", "Synthèse chantiers", "Chantiers")}${b("annuel", "Synthèse annuelle", "Année")}
+          ${b("pieces", "Factures / tickets", "Factures")}${b("synthese", "Synthèse chantiers", "Chantiers")}${b("annuel", "Synthèse annuelle", "Année")}${b("recettes", "Livre des recettes", "Recettes")}
         </div>`;
     },
 
     render(force) {
       if (!this.el || current !== this) return;
-      if (this.sub === "synthese" || this.sub === "annuel") {
+      if (this.sub === "synthese" || this.sub === "annuel" || this.sub === "recettes") {
         const a = document.activeElement;      // ne pas effacer une saisie en cours lors de l'actualisation automatique
         if (!force && a && this.el.contains(a) && /^(INPUT|SELECT)$/.test(a.tagName)) return;
         const y = window.scrollY;
-        this.el.innerHTML = `<div class="cp">${this.subtabs()}<div class="sy">${this.sub === "annuel" ? window.comptaAnnuel.html(this) : window.comptaSynthese.html(this)}</div></div>`;
+        this.el.innerHTML = `<div class="cp">${this.subtabs()}<div class="sy">${this.sub === "annuel" ? window.comptaAnnuel.html(this) : this.sub === "recettes" ? window.comptaRecettes.html(this) : window.comptaSynthese.html(this)}</div></div>`;
         if (force) window.scrollTo(0, y);
         return;
       }
@@ -267,6 +267,7 @@
       const sb = t.closest("[data-sub]"); if (sb) { this.sub = sb.dataset.sub; window.scrollTo(0, 0); return this.render(true); }
       if (this.sub === "synthese") return window.comptaSynthese.onClick(e, this);
       if (this.sub === "annuel") return window.comptaAnnuel.onClick(e, this);
+      if (this.sub === "recettes") return window.comptaRecettes.onClick(e, this);
       const mn = t.closest("[data-mnav]"); if (mn) { this.ym = addMonths(this.ym, +mn.dataset.mnav); this.year = this.ym.slice(0, 4); return this.render(); }
       if (t.closest("[data-today]")) { this.ym = isoToday().slice(0, 7); this.year = this.ym.slice(0, 4); return this.render(); }
       const yn = t.closest("[data-ynav]"); if (yn) { this.year = String(+this.year + +yn.dataset.ynav); return this.render(); }
